@@ -50,6 +50,8 @@ async function startApplication(
       DATABASE_MIGRATION_SSL: 'false',
       STRIPE_CHECKOUT_ENABLED: 'false',
       FOOD_ORDERING_ENABLED: 'false',
+      INITIAL_ADMIN_EMAIL: '',
+      INITIAL_ADMIN_PASSWORD: '',
       SMTP_HOST: '',
       SMTP_USER: '',
       SMTP_PASS: ''
@@ -647,6 +649,12 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
       assert.equal((await fetch(`http://127.0.0.1:${port}${route}`)).status, 200,
         `${route} should remain available with scoped PostgreSQL settings/catalog access.`);
     }
+    const publicMenu = await fetch(`http://127.0.0.1:${port}/api/menu`).then((response) => response.json());
+    assert.deepEqual(publicMenu.map((product) => product.id), ['synthetic-food-001']);
+    const storefrontStatus = await fetch(`http://127.0.0.1:${port}/api/storefront-status`).then((response) => response.json());
+    assert.equal(storefrontStatus.deliveryEnabled, false);
+    assert.deepEqual(storefrontStatus.deliveryAreas, []);
+    assert.equal(storefrontStatus.deliveryFeePerItem, null);
     const disabledCheckout = await fetch(`http://127.0.0.1:${port}/api/create-checkout-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -698,6 +706,9 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
       )).status, 200, 'Global admin should access each division dashboard.');
     }
     const persistedCookie = await login(port, 'retail-staff@example.test');
+    const usersFixturePath = path.join(dataDirectory, 'users.json');
+    const usersFixtureContents = fs.readFileSync(usersFixturePath, 'utf8');
+    fs.unlinkSync(usersFixturePath);
     await stopApplication(appChild);
     appChild = null;
 
@@ -708,6 +719,11 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
       runtimeConnectionString,
       connectionString
     );
+    assert.equal(fs.existsSync(usersFixturePath), false, 'PostgreSQL startup must not recreate local user data.');
+    const usersAfterRestart = await pool.query('SELECT id FROM phlapz_users ORDER BY id');
+    assert.deepEqual(usersAfterRestart.rows.map((row) => row.id), fixtures['users.json']
+      .map((user) => user.id).sort());
+    fs.writeFileSync(usersFixturePath, usersFixtureContents);
     const persistedSession = await getDivisionResource(port, '/api/me', persistedCookie);
     assert.equal(persistedSession.status, 200);
     assert.equal((await persistedSession.json()).user.id, 'retail-staff');
@@ -778,7 +794,7 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
         `);
         assert.deepEqual(restoredData.rows[0], {
           users: fixtures['users.json'].length,
-          products: 10,
+          products: 6,
           orders: fixtures['orders.json'].length,
           order_items: 2,
           enquiries: 2,

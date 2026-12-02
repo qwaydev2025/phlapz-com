@@ -49,8 +49,6 @@ const ordersPath = path.join(dataPath, 'orders.json');
 const servicesRequestsPath = path.join(dataPath, 'services-requests.json');
 const retailSettingsPath = path.join(dataPath, 'retail-settings.json');
 const cateringRequestsPath = path.join(dataPath, 'catering-requests.json');
-const signatureSandwichSeedMarkerPath = path.join(dataPath, '.signature-sandwich-menu-v1');
-const signatureSandwichInventoryMarkerPath = path.join(dataPath, '.signature-sandwich-inventory-v1');
 const paymentSettingsPath = path.join(dataPath, 'payment-settings.json');
 const businessSettingsPath = path.join(dataPath, 'business-settings.json');
 const sessionPath = path.join(dataPath, 'sessions');
@@ -71,56 +69,12 @@ const divisionRouteKeys = {
   services: 'services',
   'sandwich-shop': 'restaurant'
 };
-const signatureSandwichMenu = [
-  {
-    id: 'PHLAPZ-SIG-BREAKFAST',
-    name: 'Breakfast Special',
-    category: 'Signature Sandwiches',
-    price: 14,
-    stock: 5,
-    featured: true,
-    published: true,
-    description: 'Egg, bologna, sausage mix, and fried egg, served with lettuce, tomato, onion, mayonnaise, and ketchup. Served on hard dough bread.',
-    ingredients: ['Egg', 'Bologna', 'Sausage mix', 'Fried egg', 'Lettuce', 'Tomato', 'Onion', 'Mayonnaise', 'Ketchup', 'Hard dough bread'],
-    image: 'https://images.unsplash.com/photo-1525351484163-7529414344d8?auto=format&fit=crop&w=960&q=85'
-  },
-  {
-    id: 'PHLAPZ-SIG-TUNA',
-    name: 'Tuna Sandwich',
-    category: 'Signature Sandwiches',
-    price: 14,
-    stock: 5,
-    featured: false,
-    published: true,
-    description: 'Tasty tuna salad served on fresh hard dough bread.',
-    ingredients: ['Tuna salad', 'Hard dough bread'],
-    image: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=960&q=85'
-  },
-  {
-    id: 'PHLAPZ-SIG-TURKEY',
-    name: 'Turkey Sandwich',
-    category: 'Signature Sandwiches',
-    price: 14,
-    stock: 5,
-    featured: false,
-    published: true,
-    description: 'Sliced turkey with fresh lettuce, tomato, and condiments, served on hard dough bread.',
-    ingredients: ['Sliced turkey', 'Lettuce', 'Tomato', 'Condiments', 'Hard dough bread'],
-    image: 'https://images.unsplash.com/photo-1553909489-cd47e0907980?auto=format&fit=crop&w=960&q=85'
-  },
-  {
-    id: 'PHLAPZ-SIG-BLT',
-    name: 'Classic BLT',
-    category: 'Signature Sandwiches',
-    price: 14,
-    stock: 5,
-    featured: false,
-    published: true,
-    description: 'Crispy bacon, fresh lettuce, tomato, and mayonnaise, served on hard dough bread.',
-    ingredients: ['Bacon', 'Lettuce', 'Tomato', 'Mayonnaise', 'Hard dough bread'],
-    image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?auto=format&fit=crop&w=960&q=85'
-  }
-];
+const unverifiedSeedSandwichIds = new Set([
+  'PHLAPZ-SIG-BREAKFAST',
+  'PHLAPZ-SIG-TUNA',
+  'PHLAPZ-SIG-TURKEY',
+  'PHLAPZ-SIG-BLT'
+]);
 const foodOrderingEnabled = process.env.FOOD_ORDERING_ENABLED === 'true';
 const ceoRequestWindows = new Map();
 const passwordResetRequests = new Map();
@@ -177,32 +131,6 @@ function ensureSnowblowerDraft() {
     image: ''
   });
   writeJson(productsPath, products);
-}
-function ensureSignatureSandwichMenu() {
-  const products = readJson(productsPath);
-  if (!fs.existsSync(signatureSandwichSeedMarkerPath)) {
-    const existingIds = new Set(products.map((product) => String(product.id)));
-    const missingSandwiches = signatureSandwichMenu.filter((product) => !existingIds.has(product.id));
-    if (missingSandwiches.length) {
-      products.push(...missingSandwiches);
-      writeJson(productsPath, products);
-    }
-
-    fs.writeFileSync(signatureSandwichSeedMarkerPath, '', { flag: 'wx', mode: 0o600 });
-  }
-
-  if (!fs.existsSync(signatureSandwichInventoryMarkerPath)) {
-    const stockById = new Map(signatureSandwichMenu.map((product) => [product.id, product.stock]));
-    let changed = false;
-    for (const product of products) {
-      if (stockById.has(product.id) && (product.stock === null || product.stock === undefined)) {
-        product.stock = stockById.get(product.id);
-        changed = true;
-      }
-    }
-    if (changed) writeJson(productsPath, products);
-    fs.writeFileSync(signatureSandwichInventoryMarkerPath, '', { flag: 'wx', mode: 0o600 });
-  }
 }
 fs.mkdirSync(uploadsPath, { recursive: true, mode: 0o700 });
 fs.mkdirSync(sessionPath, { recursive: true, mode: 0o700 });
@@ -419,17 +347,24 @@ function getPaymentSettings() {
 
 function getBusinessSettings() {
   const settings = storageDocumentExists(businessSettingsPath) ? readJson(businessSettingsPath) : {};
-  const deliveryFeePerItem = Number(settings.deliveryFeePerItem);
+  const deliveryAreas = Array.isArray(settings.deliveryAreas)
+    ? settings.deliveryAreas.filter((area) => typeof area === 'string').map((area) => area.trim()).filter(Boolean)
+    : [];
+  const rawDeliveryFee = settings.deliveryFeePerItem;
+  const deliveryFeePerItem = rawDeliveryFee === null || rawDeliveryFee === undefined || rawDeliveryFee === ''
+    ? null : Number(rawDeliveryFee);
+  if (deliveryFeePerItem !== null
+    && (!Number.isFinite(deliveryFeePerItem) || deliveryFeePerItem < 0 || deliveryFeePerItem > 1000)) {
+    throw new Error('Configured delivery fee must be a non-negative amount no greater than 1000.');
+  }
+  const hasDeliveryFee = deliveryFeePerItem !== null;
   return {
     acceptingOrders: settings.acceptingOrders === true,
     temporarilyClosed: settings.temporarilyClosed === true,
     pickupEnabled: settings.pickupEnabled === true,
-    deliveryEnabled: settings.deliveryEnabled !== false,
-    deliveryAreas: Array.isArray(settings.deliveryAreas)
-      ? settings.deliveryAreas.filter((area) => typeof area === 'string').map((area) => area.trim()).filter(Boolean)
-      : ['Ajax', 'Scarborough'],
-    deliveryFeePerItem: Number.isFinite(deliveryFeePerItem) && deliveryFeePerItem >= 0
-      ? Math.round(deliveryFeePerItem * 100) / 100 : 8,
+    deliveryEnabled: settings.deliveryEnabled === true && deliveryAreas.length > 0 && hasDeliveryFee,
+    deliveryAreas,
+    deliveryFeePerItem: hasDeliveryFee ? Math.round(deliveryFeePerItem * 100) / 100 : null,
     timezone: 'America/Toronto',
     minimumLeadMinutes: Number.isInteger(settings.minimumLeadMinutes)
       ? Math.min(1440, Math.max(0, settings.minimumLeadMinutes)) : 30,
@@ -806,7 +741,16 @@ app.use('/api/admin', (req, res, next) => {
 });
 
 async function initializeUsersFile() {
-  if (fs.existsSync(usersPath)) {
+  if (postgresStore) {
+    const databaseUsers = readJson(usersPath);
+    if (databaseUsers.length > 0) return;
+    if (fs.existsSync(usersPath)) {
+      const localUsers = JSON.parse(fs.readFileSync(usersPath, 'utf8'));
+      if (Array.isArray(localUsers) && localUsers.length > 0) {
+        throw new Error('PostgreSQL has no users but DATA_DIR/users.json contains accounts. Import and verify the JSON data before startup.');
+      }
+    }
+  } else if (fs.existsSync(usersPath)) {
     fs.chmodSync(usersPath, 0o600);
     return;
   }
@@ -821,7 +765,7 @@ async function initializeUsersFile() {
     throw new Error('Configure INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD to bootstrap the first admin account.');
   }
 
-  const users = [];
+  const users = postgresStore ? readJson(usersPath) : [];
   if (email) {
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
       || typeof password !== 'string' || password.length < 12 || password.length > 1024
@@ -1943,13 +1887,15 @@ app.get('/api/products', (req, res) => {
     return res.status(401).json({ error: 'Approved member access is required.' });
   }
   const products = readJson(productsPath);
-  const visibleProducts = products.filter((product) => product.published !== false || req.session.user?.role === 'admin');
+  const visibleProducts = products.filter((product) => !unverifiedSeedSandwichIds.has(String(product.id))
+    && (product.published !== false || req.session.user?.role === 'admin'));
   res.json(visibleProducts.map(({ stockAdjustmentEvents, stockReleaseEvents, ...product }) => product));
 });
 
 app.get('/api/menu', (req, res) => {
   const products = readJson(productsPath)
-    .filter((product) => product.published !== false && foodCategories.has(product.category))
+    .filter((product) => !unverifiedSeedSandwichIds.has(String(product.id))
+      && product.published !== false && foodCategories.has(product.category))
     .map(({ stockAdjustmentEvents, stockReleaseEvents, ...product }) => product);
   res.json(products);
 });
@@ -2191,15 +2137,18 @@ app.put('/api/admin/business-settings', (req, res) => {
   const deliveryAreas = Array.isArray(body.deliveryAreas)
     ? body.deliveryAreas.map((area) => typeof area === 'string' ? area.trim() : '') : [];
   const deliveryAreaKeys = deliveryAreas.map((area) => area.toLowerCase());
-  const deliveryFeePerItem = Number(body.deliveryFeePerItem);
+  const rawDeliveryFee = body.deliveryFeePerItem;
+  const deliveryFeePerItem = rawDeliveryFee === null || rawDeliveryFee === undefined || rawDeliveryFee === ''
+    ? null : Number(rawDeliveryFee);
   if (typeof body.acceptingOrders !== 'boolean' || typeof body.temporarilyClosed !== 'boolean'
     || typeof body.pickupEnabled !== 'boolean' || typeof body.deliveryEnabled !== 'boolean'
     || !Number.isInteger(body.minimumLeadMinutes)
     || body.minimumLeadMinutes < 0 || body.minimumLeadMinutes > 1440
-    || !Number.isFinite(deliveryFeePerItem) || deliveryFeePerItem < 0 || deliveryFeePerItem > 1000
+    || (deliveryFeePerItem !== null && (!Number.isFinite(deliveryFeePerItem)
+      || deliveryFeePerItem < 0 || deliveryFeePerItem > 1000))
     || deliveryAreas.length > 20 || deliveryAreas.some((area) => !/^[a-z][a-z .'-]{0,59}$/i.test(area))
     || new Set(deliveryAreaKeys).size !== deliveryAreaKeys.length
-    || (body.deliveryEnabled && deliveryAreas.length === 0)
+    || (body.deliveryEnabled && (deliveryAreas.length === 0 || deliveryFeePerItem === null))
     || (body.acceptingOrders && !body.pickupEnabled && !body.deliveryEnabled)) {
     return res.status(400).json({ error: 'Order acceptance, fulfillment options, delivery areas, fee, and kitchen hours must be valid.' });
   }
@@ -2209,7 +2158,7 @@ app.put('/api/admin/business-settings', (req, res) => {
     pickupEnabled: body.pickupEnabled,
     deliveryEnabled: body.deliveryEnabled,
     deliveryAreas,
-    deliveryFeePerItem: Math.round(deliveryFeePerItem * 100) / 100,
+    deliveryFeePerItem: deliveryFeePerItem === null ? null : Math.round(deliveryFeePerItem * 100) / 100,
     timezone: 'America/Toronto',
     minimumLeadMinutes: body.minimumLeadMinutes,
     hours
@@ -2266,7 +2215,9 @@ app.post('/api/create-checkout-session', async (req, res) => {
         requestedLines.push({ id: item.id, quantity, customizationIds: [...customizationIds].sort() });
       }
 
-      const productMap = new Map(products.map((product) => [product.id, product]));
+      const productMap = new Map(products
+        .filter((product) => !unverifiedSeedSandwichIds.has(String(product.id)))
+        .map((product) => [product.id, product]));
       const normalizedItems = [];
       let containsOnlyFood = true;
       let containsFood = false;
@@ -3002,7 +2953,6 @@ async function startServer() {
     : null;
   const initialize = async () => {
     ensureSnowblowerDraft();
-    ensureSignatureSandwichMenu();
     await initializeUsersFile();
     await migratePlaintextPasswords();
     getPaymentSettings();

@@ -142,6 +142,15 @@ before(async () => {
       image: ''
     },
     {
+      id: 'PHLAPZ-SIG-TUNA',
+      name: 'Legacy unverified test fixture',
+      category: 'Signature Sandwiches',
+      price: 14,
+      stock: 5,
+      published: true,
+      image: ''
+    },
+    {
       id: 'snowblower-draft-001',
       name: 'Snowblower - listing details pending',
       category: 'Snowblowers',
@@ -178,6 +187,25 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
     headers: { Cookie: ownerCookie }
   });
   assert.equal(pickupSettingsResponse.status, 200);
+  const defaultPickupSettings = await pickupSettingsResponse.json();
+  assert.deepEqual(defaultPickupSettings.deliveryAreas, []);
+  assert.equal(defaultPickupSettings.deliveryFeePerItem, null);
+  assert.equal(defaultPickupSettings.deliveryEnabled, false);
+  const deliveryWithoutFee = await fetch(`http://127.0.0.1:${port}/api/admin/business-settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+    body: JSON.stringify({
+      acceptingOrders: false,
+      temporarilyClosed: false,
+      pickupEnabled: false,
+      deliveryEnabled: true,
+      deliveryAreas: ['Toronto'],
+      deliveryFeePerItem: null,
+      minimumLeadMinutes: 30,
+      hours: {}
+    })
+  });
+  assert.equal(deliveryWithoutFee.status, 400);
   const savedPickupSettings = await fetch(`http://127.0.0.1:${port}/api/admin/business-settings`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
@@ -338,21 +366,18 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
   const publicMenu = await fetch(`http://127.0.0.1:${port}/api/menu`);
   assert.equal(publicMenu.status, 200);
   const menuProducts = await publicMenu.json();
-  assert.deepEqual(menuProducts.map((product) => product.id), [
-    'published-food-item',
-    'PHLAPZ-SIG-BREAKFAST',
-    'PHLAPZ-SIG-TUNA',
-    'PHLAPZ-SIG-TURKEY',
-    'PHLAPZ-SIG-BLT'
-  ]);
-  assert.equal(menuProducts.find((product) => product.id === 'PHLAPZ-SIG-BREAKFAST').price, 14);
-  assert.equal(menuProducts.find((product) => product.id === 'PHLAPZ-SIG-BREAKFAST').stock, 5);
+  assert.deepEqual(menuProducts.map((product) => product.id), ['published-food-item']);
+  const retainedLegacyProduct = JSON.parse(fs.readFileSync(productsFile, 'utf8'))
+    .find((product) => product.id === 'PHLAPZ-SIG-TUNA');
+  assert.equal(retainedLegacyProduct.published, true);
   const shopProducts = await fetch(`http://127.0.0.1:${port}/api/shop`).then((response) => response.json());
   assert.deepEqual(shopProducts.map((product) => product.id), ['published-test-item']);
   const storefrontStatus = await fetch(`http://127.0.0.1:${port}/api/storefront-status`).then((response) => response.json());
   assert.equal(storefrontStatus.websiteAvailable, true);
   assert.equal(storefrontStatus.orderingEnabled, false);
   assert.equal(storefrontStatus.deliveryEnabled, false);
+  assert.deepEqual(storefrontStatus.deliveryAreas, []);
+  assert.equal(storefrontStatus.deliveryFeePerItem, 8);
   assert.equal(storefrontStatus.channels.find((channel) => channel.id === 'doordash').status, 'not_connected');
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/business-settings`)).status, 403);
   const productResponse = await fetch(`http://127.0.0.1:${port}/api/products`, {
@@ -361,6 +386,7 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
   assert.equal(productResponse.status, 200);
   const visibleProducts = await productResponse.json();
   assert.equal(visibleProducts.some((product) => product.id === 'snowblower-draft-001'), false);
+  assert.equal(visibleProducts.some((product) => product.id === 'PHLAPZ-SIG-TUNA'), false);
   assert.match(productResponse.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal(productResponse.headers.get('cache-control'), 'no-store');
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/orders`)).status, 403);
@@ -918,7 +944,6 @@ test('guest pickup checkout uses server customization prices, validates hours, a
         published: true
       }
     ]));
-    fs.writeFileSync(path.join(checkoutDir, '.signature-sandwich-menu-v1'), '');
     fs.writeFileSync(path.join(checkoutDir, 'orders.json'), '[]');
     fs.writeFileSync(path.join(checkoutDir, 'payment-settings.json'), JSON.stringify({
       manualMethods: [{ id: 'pay-at-pickup', name: 'Pay at pickup', instructions: 'Pay when you collect.' }],
@@ -994,7 +1019,7 @@ test('guest pickup checkout uses server customization prices, validates hours, a
     });
     assert.equal(disabledStripeCheckout.status, 503);
     assert.equal(JSON.parse(fs.readFileSync(path.join(checkoutDir, 'products.json'), 'utf8'))
-      .find((product) => product.id === 'PHLAPZ-SIG-TUNA').stock, 5);
+      .find((product) => product.id === 'PHLAPZ-SIG-TUNA').stock, null);
 
     const request = {
       paymentMethod: 'pay-at-pickup',
@@ -1021,6 +1046,12 @@ test('guest pickup checkout uses server customization prices, validates hours, a
       });
       return { response, data: await response.json() };
     };
+    const unverifiedSeedCheckout = await createOrder({
+      paymentMethod: 'pay-at-pickup',
+      idempotencyKey: crypto.randomUUID(),
+      items: [{ id: 'PHLAPZ-SIG-TUNA', quantity: 1 }]
+    });
+    assert.equal(unverifiedSeedCheckout.response.status, 400);
     const created = await createOrder(request);
     assert.equal(created.response.status, 201, JSON.stringify(created.data));
     assert.equal(created.data.order.subtotal, 23);

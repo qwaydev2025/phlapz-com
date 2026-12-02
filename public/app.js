@@ -1602,7 +1602,7 @@ async function loadBusinessSettings() {
   document.querySelector('#pickupEnabled').checked = settings.pickupEnabled === true;
   document.querySelector('#deliveryEnabled').checked = settings.deliveryEnabled === true;
   document.querySelector('#deliveryAreas').value = (settings.deliveryAreas || []).join('\n');
-  document.querySelector('#deliveryFeePerItem').value = String(settings.deliveryFeePerItem ?? 8);
+  document.querySelector('#deliveryFeePerItem').value = String(settings.deliveryFeePerItem ?? '');
   document.querySelector('#minimumLeadMinutes').value = String(settings.minimumLeadMinutes ?? 30);
   document.querySelector('#pickupHours').value = Object.entries(settings.hours || {})
     .map(([day, hours]) => `${day[0].toUpperCase()}${day.slice(1)} | ${hours.open} | ${hours.close}`).join('\n');
@@ -1659,7 +1659,8 @@ async function saveBusinessSettings() {
       pickupEnabled: document.querySelector('#pickupEnabled').checked,
       deliveryEnabled: document.querySelector('#deliveryEnabled').checked,
       deliveryAreas: document.querySelector('#deliveryAreas').value.split(/\r?\n/).map((area) => area.trim()).filter(Boolean),
-      deliveryFeePerItem: Number(document.querySelector('#deliveryFeePerItem').value),
+      deliveryFeePerItem: document.querySelector('#deliveryFeePerItem').value.trim() === ''
+        ? null : Number(document.querySelector('#deliveryFeePerItem').value),
       minimumLeadMinutes: Number(document.querySelector('#minimumLeadMinutes').value),
       hours
     })
