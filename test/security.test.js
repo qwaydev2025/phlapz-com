@@ -45,11 +45,13 @@ async function startServer() {
       PORT: String(port),
       DATA_DIR: dataDir,
       APP_URL: `http://127.0.0.1:${port}`,
-      SITE_ORIGIN: `http://127.0.0.1:${port}`,
+      SITE_ORIGIN: 'www.phlapz.com',
       SESSION_SECRET: sessionSecret,
+      DATABASE_URL: '',
       PHLAPZ_OWNER_USER_ID: 'owner',
       STRIPE_SECRET_KEY: stripeSecret,
       STRIPE_WEBHOOK_SECRET: webhookSecret,
+      STRIPE_CHECKOUT_ENABLED: 'true',
       FOOD_ORDERING_ENABLED: 'false',
       SMTP_HOST: '',
       SMTP_USER: '',
@@ -183,6 +185,9 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
       acceptingOrders: true,
       temporarilyClosed: false,
       pickupEnabled: true,
+      deliveryEnabled: false,
+      deliveryAreas: [],
+      deliveryFeePerItem: 8,
       minimumLeadMinutes: 30,
       hours: { monday: { open: '09:00', close: '17:00' } }
     })
@@ -196,6 +201,9 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
       acceptingOrders: true,
       temporarilyClosed: false,
       pickupEnabled: true,
+      deliveryEnabled: false,
+      deliveryAreas: [],
+      deliveryFeePerItem: 8,
       minimumLeadMinutes: 30,
       hours: { monday: { open: '17:00', close: '09:00' } }
     })
@@ -214,6 +222,105 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
   const memberLogin = await postJson('/api/login', { email: 'member@example.test', password: legacyMemberPassword });
   assert.equal(memberLogin.response.status, 200);
   const memberCookie = sessionCookie(memberLogin.response);
+  const mixedDivisionCheckout = await postJson('/api/create-checkout-session', {
+    idempotencyKey: crypto.randomUUID(),
+    items: [
+      { id: 'published-food-item', quantity: 1 },
+      { id: 'published-test-item', quantity: 1 }
+    ]
+  }, memberCookie);
+  assert.equal(mixedDivisionCheckout.response.status, 400);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/my-orders`, {
+    headers: { Cookie: memberCookie }
+  }).then((response) => response.json())).length, 0);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/my-orders`)).status, 401);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/services/quote-requests`)).status, 403);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/retail-settings`, {
+    headers: { Cookie: memberCookie }
+  })).status, 403);
+  const invalidServiceQuote = await postJson('/api/services/quote-requests', {
+    customerType: 'commercial',
+    serviceType: 'snow-removal',
+    name: 'Test',
+    email: 'invalid',
+    city: 'Toronto',
+    details: 'Too short'
+  });
+  assert.equal(invalidServiceQuote.response.status, 400);
+  const serviceQuote = await postJson('/api/services/quote-requests', {
+    customerType: 'commercial',
+    serviceType: 'snow-removal',
+    name: 'Commercial Test Customer',
+    email: 'commercial@example.test',
+    phone: '',
+    city: 'Toronto',
+    postalCode: '',
+    details: 'Please review service needs at our commercial property.'
+  });
+  assert.equal(serviceQuote.response.status, 201);
+  const serviceQuoteList = await fetch(`http://127.0.0.1:${port}/api/admin/services/quote-requests`, {
+    headers: { Cookie: ownerCookie }
+  });
+  assert.equal(serviceQuoteList.status, 200);
+  const savedServiceQuotes = await serviceQuoteList.json();
+  assert.equal(savedServiceQuotes.length, 1);
+  assert.equal(savedServiceQuotes[0].id, serviceQuote.data.id);
+  const serviceQuoteStatus = await fetch(`http://127.0.0.1:${port}/api/admin/services/quote-requests/${encodeURIComponent(serviceQuote.data.id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+    body: JSON.stringify({ status: 'IN_REVIEW' })
+  });
+  assert.equal(serviceQuoteStatus.status, 200);
+  assert.equal((await serviceQuoteStatus.json()).status, 'IN_REVIEW');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/services/quote-requests/${encodeURIComponent(serviceQuote.data.id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: memberCookie },
+    body: JSON.stringify({ status: 'CLOSED' })
+  })).status, 403);
+  const invalidCateringRequest = await postJson('/api/sandwiches/catering-requests', {
+    name: 'Catering Test',
+    email: 'catering@example.test',
+    city: 'Toronto',
+    quantity: 0,
+    details: 'Please help with a team event.'
+  });
+  assert.equal(invalidCateringRequest.response.status, 400);
+  const cateringRequest = await postJson('/api/sandwiches/catering-requests', {
+    name: 'Catering Test',
+    email: 'catering@example.test',
+    organization: 'Test Organization',
+    city: 'Toronto',
+    quantity: '24',
+    packagePreference: 'Mixed selection, details to confirm',
+    requestedDate: '2030-01-01T12:00',
+    details: 'Please provide availability and quote options for our team event.'
+  });
+  assert.equal(cateringRequest.response.status, 201);
+  const cateringRequestList = await fetch(`http://127.0.0.1:${port}/api/admin/sandwiches/catering-requests`, {
+    headers: { Cookie: ownerCookie }
+  });
+  assert.equal(cateringRequestList.status, 200);
+  const savedCateringRequests = await cateringRequestList.json();
+  assert.equal(savedCateringRequests.length, 1);
+  assert.equal(savedCateringRequests[0].quantity, 24);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/sandwiches/catering-requests/${encodeURIComponent(cateringRequest.data.id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+    body: JSON.stringify({ status: 'IN_REVIEW' })
+  })).status, 200);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/sandwiches/catering-requests`, {
+    headers: { Cookie: memberCookie }
+  })).status, 403);
+  const retailSettingsResponse = await fetch(`http://127.0.0.1:${port}/api/admin/retail-settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+    body: JSON.stringify({ acceptingOrders: true, shippingFee: 0 })
+  });
+  assert.equal(retailSettingsResponse.status, 200);
+  assert.equal((await retailSettingsResponse.json()).orderingEnabled, false);
+  const retailStatusWithoutTax = await fetch(`http://127.0.0.1:${port}/api/retail-status`).then((response) => response.json());
+  assert.equal(retailStatusWithoutTax.shippingFee, 0);
+  assert.equal(retailStatusWithoutTax.taxConfigured, false);
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/ceo/access`, {
     headers: { Cookie: memberCookie }
   })).status, 403);
@@ -230,7 +337,18 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
   assert.equal(anonymousProducts.status, 401);
   const publicMenu = await fetch(`http://127.0.0.1:${port}/api/menu`);
   assert.equal(publicMenu.status, 200);
-  assert.deepEqual((await publicMenu.json()).map((product) => product.id), ['published-food-item']);
+  const menuProducts = await publicMenu.json();
+  assert.deepEqual(menuProducts.map((product) => product.id), [
+    'published-food-item',
+    'PHLAPZ-SIG-BREAKFAST',
+    'PHLAPZ-SIG-TUNA',
+    'PHLAPZ-SIG-TURKEY',
+    'PHLAPZ-SIG-BLT'
+  ]);
+  assert.equal(menuProducts.find((product) => product.id === 'PHLAPZ-SIG-BREAKFAST').price, 14);
+  assert.equal(menuProducts.find((product) => product.id === 'PHLAPZ-SIG-BREAKFAST').stock, 5);
+  const shopProducts = await fetch(`http://127.0.0.1:${port}/api/shop`).then((response) => response.json());
+  assert.deepEqual(shopProducts.map((product) => product.id), ['published-test-item']);
   const storefrontStatus = await fetch(`http://127.0.0.1:${port}/api/storefront-status`).then((response) => response.json());
   assert.equal(storefrontStatus.websiteAvailable, true);
   assert.equal(storefrontStatus.orderingEnabled, false);
@@ -254,6 +372,10 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/me`, {
     headers: { Cookie: memberCookie }
   }).then((response) => response.json())).user.id, 'member');
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/logout`, {
+    method: 'POST',
+    headers: { Origin: 'http://www.phlapz.com' }
+  })).status, 200);
 
   const badReset = await postJson('/api/password-reset/complete', {
     token: crypto.randomBytes(32).toString('hex'),
@@ -323,6 +445,7 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
   });
   assert.equal(paymentSettingsResponse.status, 200);
   const paymentSettings = await paymentSettingsResponse.json();
+  assert.equal((await fetch(`http://127.0.0.1:${port}/api/retail-status`).then((response) => response.json())).orderingEnabled, true);
   const manualMethod = paymentSettings.manualMethods[0];
   const guestFoodOrder = await postJson('/api/create-checkout-session', {
     paymentMethod: manualMethod.id,
@@ -380,6 +503,14 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
   assert.equal(manualOrderResponse.data.order.amount, 11.3);
   assert.equal(manualOrderResponse.data.emailPending, true);
   const manualOrderId = manualOrderResponse.data.order.id;
+  const memberOrders = await fetch(`http://127.0.0.1:${port}/api/my-orders`, {
+    headers: { Cookie: memberCookie }
+  }).then((response) => response.json());
+  assert.equal(memberOrders.some((order) => order.id === manualOrderId && order.division === 'retail'), true);
+  const ownerOrders = await fetch(`http://127.0.0.1:${port}/api/my-orders`, {
+    headers: { Cookie: persistedCookie }
+  }).then((response) => response.json());
+  assert.equal(ownerOrders.some((order) => order.id === manualOrderId), false);
   const savedManualOrder = JSON.parse(fs.readFileSync(ordersFile, 'utf8')).find((order) => order.id === manualOrderId);
   assert.equal(savedManualOrder.emailNotifications.received.owner.status, 'failed');
   assert.equal(savedManualOrder.emailNotifications.received.customer.status, 'failed');
@@ -732,7 +863,7 @@ test('public food products expose validated ingredients and priced customization
     ingredients: ['Egg', 'Sausage'],
     allergens: ['Egg', 'Wheat'],
     preparationMinutes: 12,
-    customizations: [{ name: 'Add cheese', price: 1.5 }],
+    customizations: [{ group: 'Cheese', name: 'Add cheese', price: 1.5 }],
     published: true
   };
   const create = await fetch(`http://127.0.0.1:${port}/api/admin/products`, {
@@ -744,11 +875,13 @@ test('public food products expose validated ingredients and priced customization
   const createdProduct = await create.json();
   assert.deepEqual(createdProduct.ingredients, ['Egg', 'Sausage']);
   assert.equal(createdProduct.customizations[0].price, 1.5);
+  assert.equal(createdProduct.customizations[0].group, 'Cheese');
 
   const publicMenu = await fetch(`http://127.0.0.1:${port}/api/menu`).then((response) => response.json());
   const publicProduct = publicMenu.find((product) => product.id === createdProduct.id);
   assert.equal(publicProduct.preparationMinutes, 12);
   assert.equal(publicProduct.customizations[0].id, createdProduct.customizations[0].id);
+  assert.equal(publicProduct.customizations[0].group, 'Cheese');
   assert.equal(Object.hasOwn(publicProduct, 'stockAdjustmentEvents'), false);
 
   const invalidUpdate = await fetch(`http://127.0.0.1:${port}/api/admin/products/${createdProduct.id}`, {
@@ -766,15 +899,26 @@ test('guest pickup checkout uses server customization prices, validates hours, a
   let output = '';
 
   try {
-    fs.writeFileSync(path.join(checkoutDir, 'products.json'), JSON.stringify([{
-      id: 'guest-sandwich',
-      name: 'Guest sandwich',
-      category: 'Signature Sandwiches',
-      price: 10,
-      stock: 3,
-      published: true,
-      customizations: [{ id: 'add-cheese', name: 'Add cheese', price: 1.5 }]
-    }]));
+    fs.writeFileSync(path.join(checkoutDir, 'products.json'), JSON.stringify([
+      {
+        id: 'guest-sandwich',
+        name: 'Guest sandwich',
+        category: 'Signature Sandwiches',
+        price: 10,
+        stock: 5,
+        published: true,
+        customizations: [{ id: 'add-cheese', name: 'Add cheese', price: 1.5 }]
+      },
+      {
+        id: 'PHLAPZ-SIG-TUNA',
+        name: 'Tuna Sandwich',
+        category: 'Signature Sandwiches',
+        price: 14,
+        stock: null,
+        published: true
+      }
+    ]));
+    fs.writeFileSync(path.join(checkoutDir, '.signature-sandwich-menu-v1'), '');
     fs.writeFileSync(path.join(checkoutDir, 'orders.json'), '[]');
     fs.writeFileSync(path.join(checkoutDir, 'payment-settings.json'), JSON.stringify({
       manualMethods: [{ id: 'pay-at-pickup', name: 'Pay at pickup', instructions: 'Pay when you collect.' }],
@@ -808,8 +952,10 @@ test('guest pickup checkout uses server customization prices, validates hours, a
         APP_URL: `http://127.0.0.1:${checkoutPort}`,
         SITE_ORIGIN: `http://127.0.0.1:${checkoutPort}`,
         SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+        DATABASE_URL: '',
         FOOD_ORDERING_ENABLED: 'true',
-        STRIPE_SECRET_KEY: '',
+        STRIPE_SECRET_KEY: stripeSecret,
+        STRIPE_CHECKOUT_ENABLED: 'false',
         SMTP_HOST: '',
         SMTP_USER: '',
         SMTP_PASS: ''
@@ -833,6 +979,22 @@ test('guest pickup checkout uses server customization prices, validates hours, a
       }
     }
     assert.equal(ready, true, `Food checkout server did not start:\n${output}`);
+    const retailStatus = await fetch(`http://127.0.0.1:${checkoutPort}/api/retail-status`).then((response) => response.json());
+    assert.equal(retailStatus.paymentConfigured, true);
+    assert.equal(retailStatus.stripeCheckoutEnabled, false);
+    assert.equal(retailStatus.orderingEnabled, false);
+    const disabledStripeCheckout = await fetch(`http://127.0.0.1:${checkoutPort}/api/create-checkout-session`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        paymentMethod: 'stripe',
+        idempotencyKey: crypto.randomUUID(),
+        items: [{ id: 'unavailable-retail-item', quantity: 1 }]
+      })
+    });
+    assert.equal(disabledStripeCheckout.status, 503);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(checkoutDir, 'products.json'), 'utf8'))
+      .find((product) => product.id === 'PHLAPZ-SIG-TUNA').stock, 5);
 
     const request = {
       paymentMethod: 'pay-at-pickup',
@@ -870,12 +1032,84 @@ test('guest pickup checkout uses server customization prices, validates hours, a
     assert.equal(persistedOrder.salesChannel, 'website');
     assert.equal(persistedOrder.items[0].price, 11.5);
     assert.equal(persistedOrder.items[0].customizations[0].name, 'Add cheese');
-    assert.equal(JSON.parse(fs.readFileSync(path.join(checkoutDir, 'products.json'), 'utf8'))[0].stock, 1);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(checkoutDir, 'products.json'), 'utf8'))[0].stock, 3);
 
     const duplicate = await createOrder(request);
     assert.equal(duplicate.response.status, 201);
     assert.equal(duplicate.data.order.id, created.data.order.id);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(checkoutDir, 'products.json'), 'utf8'))[0].stock, 1);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(checkoutDir, 'products.json'), 'utf8'))[0].stock, 3);
+
+    fs.writeFileSync(path.join(checkoutDir, 'business-settings.json'), JSON.stringify({
+      acceptingOrders: true,
+      temporarilyClosed: false,
+      pickupEnabled: true,
+      deliveryEnabled: true,
+      deliveryAreas: ['Ajax', 'Scarborough'],
+      deliveryFeePerItem: 8,
+      timezone: 'America/Toronto',
+      minimumLeadMinutes: 5,
+      hours: {
+        monday: { open: '00:00', close: '23:59' },
+        tuesday: { open: '00:00', close: '23:59' },
+        wednesday: { open: '00:00', close: '23:59' },
+        thursday: { open: '00:00', close: '23:59' },
+        friday: { open: '00:00', close: '23:59' },
+        saturday: { open: '00:00', close: '23:59' },
+        sunday: { open: '00:00', close: '23:59' }
+      }
+    }));
+    const deliveryOrder = await createOrder({
+      paymentMethod: 'pay-at-pickup',
+      idempotencyKey: crypto.randomUUID(),
+      items: [{ id: 'guest-sandwich', quantity: 2, customizationIds: ['add-cheese'] }],
+      contact: {
+        name: 'Delivery Guest',
+        email: 'delivery@example.test',
+        phone: '555-0101',
+        fulfillmentMethod: 'delivery',
+        street: '10 Main Street',
+        unit: 'Unit 2',
+        city: 'Ajax',
+        province: 'ON',
+        postalCode: 'L1S 1S2',
+        country: 'CA'
+      }
+    });
+    assert.equal(deliveryOrder.response.status, 201, JSON.stringify(deliveryOrder.data));
+    assert.equal(deliveryOrder.data.order.fulfillmentMethod, 'delivery');
+    const persistedDeliveryOrder = JSON.parse(fs.readFileSync(path.join(checkoutDir, 'orders.json'), 'utf8'))
+      .find((order) => order.id === deliveryOrder.data.order.id);
+    assert.equal(persistedDeliveryOrder.deliveryTime, 'ASAP');
+    assert.deepEqual(persistedDeliveryOrder.address, {
+      street: '10 Main Street',
+      unit: 'Unit 2',
+      city: 'Ajax',
+      province: 'ON',
+      postalCode: 'L1S 1S2',
+      country: 'CA'
+    });
+    assert.equal(deliveryOrder.data.order.subtotal, 23);
+    assert.equal(deliveryOrder.data.order.shipping, 16);
+    assert.equal(deliveryOrder.data.order.tax, 5.07);
+    assert.equal(deliveryOrder.data.order.amount, 44.07);
+
+    const unsupportedCity = await createOrder({
+      paymentMethod: 'pay-at-pickup',
+      idempotencyKey: crypto.randomUUID(),
+      items: [{ id: 'guest-sandwich', quantity: 1 }],
+      contact: {
+        name: 'Delivery Guest',
+        email: 'delivery@example.test',
+        phone: '555-0101',
+        fulfillmentMethod: 'delivery',
+        street: '10 Main Street',
+        city: 'Toronto',
+        province: 'ON',
+        postalCode: 'M5V 1A1',
+        country: 'CA'
+      }
+    });
+    assert.equal(unsupportedCity.response.status, 400);
 
     const pickupParts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Toronto',
@@ -923,6 +1157,7 @@ test('bootstraps an admin with a password hash when the user store is missing', 
       DATA_DIR: bootstrapDir,
       APP_URL: `http://127.0.0.1:${bootstrapPort}`,
       SESSION_SECRET: bootstrapSecret,
+      DATABASE_URL: '',
       INITIAL_ADMIN_EMAIL: 'bootstrap@example.test',
       INITIAL_ADMIN_PASSWORD: bootstrapPassword
     },
@@ -972,4 +1207,253 @@ test('bootstraps an admin with a password hash when the user store is missing', 
     }
     fs.rmSync(bootstrapDir, { recursive: true, force: true });
   }
+});
+
+test('production requires separate migration credentials before starting', async () => {
+  const failureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phlapz-migration-config-failure-'));
+  const databaseFailureChild = spawn(process.execPath, [path.join(projectRoot, 'server.js')], {
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(await getFreePort()),
+      DATA_DIR: failureDir,
+      SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      DATABASE_URL: 'postgresql://runtime:runtime@127.0.0.1:1/phlapz',
+      DATABASE_MIGRATION_URL: '',
+      DATABASE_SSL: 'false',
+      DATABASE_MIGRATION_SSL: 'false'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let output = '';
+  databaseFailureChild.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  databaseFailureChild.stderr.on('data', (chunk) => { output += chunk.toString(); });
+
+  try {
+    let timeout;
+    const exit = await Promise.race([
+      new Promise((resolve) => databaseFailureChild.once('exit', (code) => resolve({ code }))),
+      new Promise((resolve) => {
+        timeout = setTimeout(() => resolve({ timeout: true }), 8000);
+      })
+    ]);
+    clearTimeout(timeout);
+    assert.equal(exit.timeout, undefined, `Server did not reject missing migration credentials:\n${output}`);
+    assert.notEqual(exit.code, 0);
+    assert.match(output, /DATABASE_MIGRATION_URL must be configured/);
+  } finally {
+    if (databaseFailureChild.exitCode === null) {
+      await new Promise((resolve) => {
+        databaseFailureChild.once('exit', resolve);
+        databaseFailureChild.kill();
+      });
+    }
+    fs.rmSync(failureDir, { recursive: true, force: true });
+  }
+});
+
+test('production database utility scripts require migration credentials', async () => {
+  for (const scriptName of ['migrate-database.js', 'import-json-to-postgres.js']) {
+    const childProcess = spawn(process.execPath, [path.join(projectRoot, 'scripts', scriptName)], {
+      cwd: projectRoot,
+      env: {
+        ...process.env,
+        NODE_ENV: 'production',
+        DATABASE_URL: 'postgresql://runtime:runtime@127.0.0.1:1/phlapz',
+        DATABASE_MIGRATION_URL: ''
+      },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let output = '';
+    childProcess.stdout.on('data', (chunk) => { output += chunk.toString(); });
+    childProcess.stderr.on('data', (chunk) => { output += chunk.toString(); });
+
+    let timeout;
+    const exit = await Promise.race([
+      new Promise((resolve) => childProcess.once('exit', (code) => resolve({ code }))),
+      new Promise((resolve) => {
+        timeout = setTimeout(() => resolve({ timeout: true }), 8000);
+      })
+    ]);
+    clearTimeout(timeout);
+    if (exit.timeout) childProcess.kill();
+
+    assert.equal(exit.timeout, undefined, `${scriptName} did not reject missing migration credentials:\n${output}`);
+    assert.notEqual(exit.code, 0, `${scriptName} accepted missing migration credentials.`);
+    assert.match(output, /DATABASE_MIGRATION_URL must be configured/);
+  }
+});
+
+test('production fails closed when PostgreSQL is unavailable and preserves JSON source data', async () => {
+  const failureDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phlapz-database-failure-'));
+  const port = await getFreePort();
+  const ordersPath = path.join(failureDir, 'orders.json');
+  const originalOrders = JSON.stringify([{ id: 'synthetic-order', amount: 12.34 }]);
+  fs.writeFileSync(ordersPath, originalOrders);
+  const databaseFailureChild = spawn(process.execPath, [path.join(projectRoot, 'server.js')], {
+    cwd: projectRoot,
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      PORT: String(port),
+      DATA_DIR: failureDir,
+      APP_URL: `http://127.0.0.1:${port}`,
+      SESSION_SECRET: crypto.randomBytes(32).toString('hex'),
+      DATABASE_URL: 'postgresql://test:test@127.0.0.1:1/phlapz',
+      DATABASE_MIGRATION_URL: 'postgresql://migration:migration@127.0.0.1:1/phlapz',
+      DATABASE_SSL: 'false',
+      DATABASE_MIGRATION_SSL: 'false',
+      STRIPE_CHECKOUT_ENABLED: 'false',
+      FOOD_ORDERING_ENABLED: 'false'
+    },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let output = '';
+  databaseFailureChild.stdout.on('data', (chunk) => { output += chunk.toString(); });
+  databaseFailureChild.stderr.on('data', (chunk) => { output += chunk.toString(); });
+
+  try {
+    let timeout;
+    const exit = await Promise.race([
+      new Promise((resolve) => databaseFailureChild.once('exit', (code) => resolve({ code }))),
+      new Promise((resolve) => {
+        timeout = setTimeout(() => resolve({ timeout: true }), 8000);
+      })
+    ]);
+    clearTimeout(timeout);
+    assert.equal(exit.timeout, undefined, `Server did not exit after database failure:\n${output}`);
+    assert.notEqual(exit.code, 0);
+    assert.equal(fs.readFileSync(ordersPath, 'utf8'), originalOrders);
+  } finally {
+    if (databaseFailureChild.exitCode === null) {
+      await new Promise((resolve) => {
+        databaseFailureChild.once('exit', resolve);
+        databaseFailureChild.kill();
+      });
+    }
+    fs.rmSync(failureDir, { recursive: true, force: true });
+  }
+});
+
+test('division staff access is scoped and hides retail payment details', async () => {
+  const adminLogin = await postJson('/api/login', {
+    email: 'owner@example.test',
+    password: resetPassword
+  });
+  assert.equal(adminLogin.response.status, 200);
+  const adminCookie = sessionCookie(adminLogin.response);
+  const assignment = await fetch(`http://127.0.0.1:${port}/api/admin/users/member`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ divisionRoles: { retail: 'staff', services: 'staff' } })
+  });
+  assert.equal(assignment.status, 200);
+  const invalidAssignment = await fetch(`http://127.0.0.1:${port}/api/admin/users/member`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ divisionRoles: { services: 'owner' } })
+  });
+  assert.equal(invalidAssignment.status, 400);
+
+  const quote = await postJson('/api/services/quote-requests', {
+    customerType: 'commercial',
+    serviceType: 'snow-removal',
+    name: 'Synthetic Service Contact',
+    email: 'service-contact@example.test',
+    phone: '555-0101',
+    city: 'Toronto',
+    postalCode: 'M5V 1A1',
+    details: 'Synthetic enquiry for division authorization testing.'
+  });
+  assert.equal(quote.response.status, 201);
+
+  const memberLogin = await postJson('/api/login', {
+    email: 'member@example.test',
+    password: legacyMemberPassword
+  });
+  assert.equal(memberLogin.response.status, 200);
+  const staffCookie = sessionCookie(memberLogin.response);
+  const me = await fetch(`http://127.0.0.1:${port}/api/me`, {
+    headers: { Cookie: staffCookie }
+  }).then((response) => response.json());
+  assert.deepEqual(me.user.divisionRoles, { retail: 'staff', services: 'staff' });
+
+  const serviceEnquiries = await fetch(`http://127.0.0.1:${port}/api/division-admin/services/enquiries`, {
+    headers: { Cookie: staffCookie }
+  });
+  assert.equal(serviceEnquiries.status, 200);
+  assert.equal((await serviceEnquiries.json()).some((entry) => entry.id === quote.data.id), true);
+
+  const crossDivisionEnquiries = await fetch(`http://127.0.0.1:${port}/api/division-admin/sandwich-shop/enquiries`, {
+    headers: { Cookie: staffCookie }
+  });
+  assert.equal(crossDivisionEnquiries.status, 403);
+  const crossDivisionOrders = await fetch(`http://127.0.0.1:${port}/api/division-admin/sandwich-shop/orders`, {
+    headers: { Cookie: staffCookie }
+  });
+  assert.equal(crossDivisionOrders.status, 403);
+  const retailOrders = await fetch(`http://127.0.0.1:${port}/api/division-admin/private-shop/orders`, {
+    headers: { Cookie: staffCookie }
+  });
+  assert.equal(retailOrders.status, 200);
+  for (const order of await retailOrders.json()) {
+    for (const field of [
+      'amount', 'subtotal', 'shipping', 'tax', 'taxRate', 'taxJurisdiction',
+      'paymentMethod', 'paymentMethodId', 'paymentMethodName', 'paymentStatus',
+      'paymentInstructions', 'stripeSessionId', 'stripePaymentIntent', 'refundId',
+      'refundStatus'
+    ]) {
+      assert.equal(Object.hasOwn(order, field), false, `Staff order response exposed ${field}.`);
+    }
+  }
+  const staffProductEdit = await fetch(`http://127.0.0.1:${port}/api/division-admin/private-shop/products/published-test-item`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: staffCookie },
+    body: JSON.stringify({ price: 12.5 })
+  });
+  assert.equal(staffProductEdit.status, 403);
+  const globalAdminApi = await fetch(`http://127.0.0.1:${port}/api/admin/users`, {
+    headers: { Cookie: staffCookie }
+  });
+  assert.equal(globalAdminApi.status, 403);
+
+  const retailAdminAssignment = await fetch(`http://127.0.0.1:${port}/api/admin/users/member`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ divisionRoles: { retail: 'admin', services: 'staff' } })
+  });
+  assert.equal(retailAdminAssignment.status, 200);
+  const retailAdminCookie = sessionCookie((await postJson('/api/login', {
+    email: 'member@example.test',
+    password: legacyMemberPassword
+  })).response);
+  const retailProductEdit = await fetch(`http://127.0.0.1:${port}/api/division-admin/private-shop/products/published-test-item`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: retailAdminCookie },
+    body: JSON.stringify({ price: 12.5, stock: 5 })
+  });
+  assert.equal(retailProductEdit.status, 200);
+  assert.deepEqual(await retailProductEdit.json(), {
+    id: 'published-test-item',
+    price: 12.5,
+    stock: 5,
+    published: true
+  });
+  const invalidProductEdit = await fetch(`http://127.0.0.1:${port}/api/division-admin/private-shop/products/published-test-item`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: retailAdminCookie },
+    body: JSON.stringify({ price: 12.537 })
+  });
+  assert.equal(invalidProductEdit.status, 400);
+  const crossDivisionProductEdit = await fetch(`http://127.0.0.1:${port}/api/division-admin/private-shop/products/published-food-item`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: retailAdminCookie },
+    body: JSON.stringify({ price: 9 })
+  });
+  assert.equal(crossDivisionProductEdit.status, 404);
+  const invalidDivisionRoute = await fetch(`http://127.0.0.1:${port}/api/division-admin/not-a-division/orders`, {
+    headers: { Cookie: adminCookie }
+  });
+  assert.equal(invalidDivisionRoute.status, 403);
 });
