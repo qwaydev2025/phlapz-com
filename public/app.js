@@ -217,7 +217,10 @@ function updateCartTotal() {
     : Number(state.storefrontStatus?.deliveryFeePerItem || 0);
   const sandwichCount = state.cart.filter((item) => sandwichCategories.has(item.category))
     .reduce((sum, item) => sum + item.quantity, 0);
-  if (shippingValue) shippingValue.textContent = formatCurrency(isDelivery ? sandwichCount * deliveryFee : 0);
+  const deliveryUnits = state.storefrontStatus?.deliveryFeeMode === 'per-order'
+    ? Number(itemCount > 0) : sandwichCount;
+  if (shippingValue) shippingValue.textContent = formatCurrency(isDelivery
+    ? (isRetailPage ? sandwichCount : deliveryUnits) * deliveryFee : 0);
   document.querySelector('#orderResult')?.classList.add('hidden');
 }
 
@@ -1377,7 +1380,8 @@ async function loadStorefrontStatus() {
   document.querySelector('#storefrontAvailability').textContent = state.storefrontStatus.temporarilyClosed
     ? 'Online ordering temporarily paused'
     : state.storefrontStatus.orderingEnabled
-      ? 'Pickup and delivery ordering is open'
+      ? [state.storefrontStatus.pickupEnabled ? 'Pickup' : '', state.storefrontStatus.deliveryEnabled ? 'delivery' : '']
+        .filter(Boolean).join(' and ') + ' ordering is open'
       : 'Online ordering is not available yet';
   document.querySelector('#restaurantOrderDetails').textContent = state.storefrontStatus.orderingEnabled
     ? 'Choose an available pickup or delivery option at checkout.'
@@ -1406,7 +1410,7 @@ async function loadStorefrontStatus() {
     : 'City';
   document.querySelector('#deliveryTerms').textContent = state.storefrontStatus.orderingEnabled
     && state.storefrontStatus.deliveryEnabled && deliveryAreas.length
-    ? `Delivery available in ${deliveryAreas.join(' and ')}. ${formatCurrency(state.storefrontStatus.deliveryFeePerItem)} delivery per sandwich. Orders are delivered ASAP during posted kitchen hours.`
+    ? `Delivery available in ${deliveryAreas.join(' and ')}. ${formatCurrency(state.storefrontStatus.deliveryFeePerItem)} delivery ${state.storefrontStatus.deliveryFeeMode === 'per-order' ? 'per order' : 'per sandwich'}. Orders are delivered ASAP during posted kitchen hours.`
     : 'Pickup and delivery options will be posted once online ordering is enabled.';
   updateCheckoutFulfillmentFields();
   const earliestPickup = new Date(Date.now() + Number(state.storefrontStatus.minimumLeadMinutes || 0) * 60_000);
@@ -1604,6 +1608,7 @@ async function loadBusinessSettings() {
   document.querySelector('#deliveryEnabled').checked = settings.deliveryEnabled === true;
   document.querySelector('#deliveryAreas').value = (settings.deliveryAreas || []).join('\n');
   document.querySelector('#deliveryFeePerItem').value = String(settings.deliveryFeePerItem ?? '');
+  document.querySelector('#deliveryFeeMode').value = settings.deliveryFeeMode;
   document.querySelector('#minimumLeadMinutes').value = String(settings.minimumLeadMinutes ?? 30);
   document.querySelector('#pickupHours').value = Object.entries(settings.hours || {})
     .map(([day, hours]) => `${day[0].toUpperCase()}${day.slice(1)} | ${hours.open} | ${hours.close}`).join('\n');
@@ -1662,6 +1667,7 @@ async function saveBusinessSettings() {
       deliveryAreas: document.querySelector('#deliveryAreas').value.split(/\r?\n/).map((area) => area.trim()).filter(Boolean),
       deliveryFeePerItem: document.querySelector('#deliveryFeePerItem').value.trim() === ''
         ? null : Number(document.querySelector('#deliveryFeePerItem').value),
+      deliveryFeeMode: document.querySelector('#deliveryFeeMode').value,
       minimumLeadMinutes: Number(document.querySelector('#minimumLeadMinutes').value),
       hours
     })
