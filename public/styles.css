@@ -2631,8 +2631,13 @@ main {
 .parent-page .retail-nav-link,
 .parent-page .services-nav-link { display: none !important; }
 
-.parent-page .home-shell { min-height: min(760px, calc(100vh - 122px)); }
+.parent-page .home-shell {
+  display: block;
+  min-height: 0;
+  margin-top: 0;
+}
 .parent-hero {
+  width: 100%;
   min-height: min(760px, calc(100vh - 122px));
   padding: clamp(40px, 8vw, 120px);
   position: relative;
@@ -2685,6 +2690,91 @@ main {
   pointer-events: none;
 }
 .parent-hero-signature span { color: rgba(255,75,11,.24); }
+
+.division-directory {
+  padding: clamp(64px, 8vw, 110px) clamp(24px, 7vw, 100px);
+  background: #f3f5f7;
+  scroll-margin-top: 90px;
+}
+.division-directory-heading,
+.division-cards {
+  max-width: 1280px;
+  margin-inline: auto;
+}
+.division-directory-heading { margin-bottom: 36px; }
+.division-directory-heading .eyebrow {
+  color: #b43100;
+  letter-spacing: .16em;
+}
+.division-directory-heading h2 {
+  margin: 14px 0 0;
+  color: #111820;
+  font-size: clamp(2.8rem, 5vw, 5rem);
+  font-weight: 900;
+  letter-spacing: -.07em;
+  line-height: .98;
+}
+.division-directory-heading h2 span { color: var(--brand); }
+.division-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.division-card {
+  min-height: 300px;
+  padding: clamp(24px, 3vw, 36px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  border: 1px solid #dfe3e6;
+  background: #fff;
+  color: #111820;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+.division-card > span:first-child {
+  color: #b43100;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .13em;
+}
+.division-card strong {
+  margin-top: 32px;
+  font-size: clamp(1.6rem, 2.2vw, 2.2rem);
+  font-weight: 900;
+  letter-spacing: -.05em;
+  line-height: 1.08;
+}
+.division-card p {
+  margin: 16px 0 28px;
+  color: #5d6770;
+  font-size: .9rem;
+  line-height: 1.65;
+}
+.division-card-link {
+  margin-top: auto;
+  color: #b43100;
+  font-size: .78rem;
+  font-weight: 800;
+}
+.division-card-link b { margin-left: 6px; }
+.division-card:hover {
+  transform: translateY(-4px);
+  border-color: #ff4b0b;
+  box-shadow: 0 16px 32px rgba(17, 24, 32, .1);
+}
+.division-card:focus-visible {
+  outline-color: #e13b00;
+  outline-offset: 4px;
+}
+@media (max-width: 760px) {
+  .division-cards { grid-template-columns: 1fr; }
+  .division-card { min-height: 0; }
+  .division-card strong { margin-top: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .division-card { transition: none; }
+  .division-card:hover { transform: none; }
+}
 
 .restaurant-page { --ink: #111820; --brand: #ff4b0b; }
 .restaurant-page .announcement-bar {
