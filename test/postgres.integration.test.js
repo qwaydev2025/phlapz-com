@@ -589,15 +589,23 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
 
     if (process.env.PHLAPZ_POSTGRES_CONTAINER) {
       const freshDatabase = `phlapz_fresh_test_${crypto.randomBytes(6).toString('hex')}`;
+      const freshMigrator = `phlapz_migrator_test_${crypto.randomBytes(6).toString('hex')}`;
+      const freshMigratorPassword = crypto.randomBytes(32).toString('hex');
       let freshStore;
       let freshDatabaseCreated = false;
+      let freshMigratorCreated = false;
       try {
-        await pool.query(`CREATE DATABASE "${freshDatabase}"`);
+        await pool.query(`CREATE ROLE "${freshMigrator}" LOGIN CREATEROLE NOSUPERUSER PASSWORD '${freshMigratorPassword}'`);
+        freshMigratorCreated = true;
+        await pool.query(`GRANT phlapz_runtime TO "${freshMigrator}" WITH ADMIN OPTION`);
+        await pool.query(`CREATE DATABASE "${freshDatabase}" OWNER "${freshMigrator}"`);
         freshDatabaseCreated = true;
         const freshRuntimeUrl = new URL(runtimeConnectionString);
         freshRuntimeUrl.pathname = `/${freshDatabase}`;
         const freshMigrationUrl = new URL(connectionString);
         freshMigrationUrl.pathname = `/${freshDatabase}`;
+        freshMigrationUrl.username = freshMigrator;
+        freshMigrationUrl.password = freshMigratorPassword;
         freshStore = new PostgresStore({
           connectionString: freshRuntimeUrl.toString(),
           migrationConnectionString: freshMigrationUrl.toString(),
@@ -626,6 +634,9 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
         if (freshStore) await freshStore.close();
         if (freshDatabaseCreated) {
           await pool.query(`DROP DATABASE "${freshDatabase}"`);
+        }
+        if (freshMigratorCreated) {
+          await pool.query(`DROP ROLE "${freshMigrator}"`);
         }
       }
     }
