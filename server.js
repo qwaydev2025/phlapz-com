@@ -2095,7 +2095,7 @@ app.get('/api/storefront-status', (req, res) => {
 app.get('/api/payment-options', (req, res) => {
   const settings = getPaymentSettings();
   res.json({
-    stripe: Boolean(stripe),
+    stripe: Boolean(stripe && stripeCheckoutEnabled),
     orderingEnabled: isFoodOrderingAvailable(),
     retailOrderingEnabled: isRetailOrderingAvailable(),
     manualMethods: settings.manualMethods.filter((method) => method.active !== false)

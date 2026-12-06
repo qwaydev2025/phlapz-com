@@ -525,7 +525,9 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
     headers: { Cookie: memberCookie }
   });
   assert.equal(paymentOptions.status, 200);
-  assert.equal((await paymentOptions.json()).manualMethods[0].id, manualMethod.id);
+  const availablePaymentOptions = await paymentOptions.json();
+  assert.equal(availablePaymentOptions.stripe, true);
+  assert.equal(availablePaymentOptions.manualMethods[0].id, manualMethod.id);
   assert.equal((await fetch(`http://127.0.0.1:${port}/api/admin/payment-settings`)).status, 403);
 
   const manualOrderPayload = {
@@ -1054,6 +1056,9 @@ test('guest pickup checkout uses server customization prices, validates hours, a
     assert.equal(retailStatus.paymentConfigured, true);
     assert.equal(retailStatus.stripeCheckoutEnabled, false);
     assert.equal(retailStatus.orderingEnabled, false);
+    const paymentOptions = await fetch(`http://127.0.0.1:${checkoutPort}/api/payment-options`).then((response) => response.json());
+    assert.equal(paymentOptions.orderingEnabled, true);
+    assert.equal(paymentOptions.stripe, false);
     const disabledStripeCheckout = await fetch(`http://127.0.0.1:${checkoutPort}/api/create-checkout-session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
