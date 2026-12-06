@@ -60,7 +60,8 @@ const foodCategories = new Set([
   'Loaded Sandwiches',
   'Jamaican Patties',
   'Combos',
-  'Drinks'
+  'Drinks',
+  'Desserts'
 ]);
 const sandwichCategories = new Set(['Signature Sandwiches', 'Loaded Sandwiches']);
 
@@ -457,7 +458,7 @@ function renderProductCards(products) {
         <div class="product-content">
           <div class="product-meta">
             <span>${escapeHtml(product.category)}</span>
-            <span class="product-price">${hasPrice ? formatCurrency(product.price) : 'Price to be confirmed'}</span>
+            <span class="product-price">${hasPrice ? `${isRestaurantPage ? 'CAD ' : ''}${formatCurrency(product.price)}` : 'Price to be confirmed'}</span>
           </div>
           ${featuredLabel}
           <h4>${escapeHtml(product.name)}</h4>

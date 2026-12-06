@@ -2942,6 +2942,9 @@ main {
 .restaurant-page .featured-badge { display: inline-block; margin-top: 12px; padding: 5px 8px; background: #fff0e9; color: #b83c14; font-size: .61rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .restaurant-page .featured-grid:empty { display: none; }
 .restaurant-page .menu-empty-state { display: flex; gap: 14px; align-items: center; }
+@media (min-width: 1121px) {
+  .restaurant-page .product-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .sandwich-builder-section {
   min-height: 450px;
   padding: clamp(48px, 8vw, 110px) max(6vw, 28px);

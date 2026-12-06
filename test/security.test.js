@@ -910,6 +910,18 @@ test('public food products expose validated ingredients and priced customization
   assert.equal(publicProduct.customizations[0].group, 'Cheese');
   assert.equal(Object.hasOwn(publicProduct, 'stockAdjustmentEvents'), false);
 
+  const dessertResponse = await fetch(`http://127.0.0.1:${port}/api/admin/products`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: cookie },
+    body: JSON.stringify({ name: 'Test dessert', category: 'Desserts', price: 12, stock: 1, published: true })
+  });
+  assert.equal(dessertResponse.status, 201);
+  const dessert = await dessertResponse.json();
+  const menuWithDessert = await fetch(`http://127.0.0.1:${port}/api/menu`).then((response) => response.json());
+  const shopWithDessert = await fetch(`http://127.0.0.1:${port}/api/shop`).then((response) => response.json());
+  assert.equal(menuWithDessert.some((product) => product.id === dessert.id), true);
+  assert.equal(shopWithDessert.some((product) => product.id === dessert.id), false);
+
   const invalidUpdate = await fetch(`http://127.0.0.1:${port}/api/admin/products/${createdProduct.id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Cookie: cookie },

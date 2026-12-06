@@ -61,7 +61,8 @@ const foodCategories = new Set([
   'Loaded Sandwiches',
   'Jamaican Patties',
   'Combos',
-  'Drinks'
+  'Drinks',
+  'Desserts'
 ]);
 const divisionRoleKeys = new Set(['retail', 'services', 'restaurant']);
 const divisionRouteKeys = {
