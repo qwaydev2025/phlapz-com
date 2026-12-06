@@ -7,6 +7,19 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { after, before, test } = require('node:test');
 const Stripe = require('stripe');
+const { validKitchenInterval, isWithinDeliveryHours } = require('../lib/kitchen-hours');
+
+test('24-hour kitchen schedules include the final minute and midnight', () => {
+  const allDay = { open: '00:00', close: '24:00' };
+  assert.equal(validKitchenInterval(allDay), true);
+  assert.equal(validKitchenInterval({ open: '24:00', close: '24:00' }), false);
+  assert.equal(validKitchenInterval({ open: '00:00', close: '24:01' }), false);
+  const settings = { timezone: 'America/Toronto', hours: { sunday: allDay, monday: allDay } };
+  assert.equal(isWithinDeliveryHours(settings, new Date('2026-01-05T04:59:00Z')), true);
+  assert.equal(isWithinDeliveryHours(settings, new Date('2026-01-05T05:00:00Z')), true);
+  assert.equal(isWithinDeliveryHours({ ...settings, hours: { sunday: allDay } },
+    new Date('2026-01-05T05:00:00Z')), false);
+});
 
 const projectRoot = path.join(__dirname, '..');
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'phlapz-security-test-'));
@@ -206,6 +219,19 @@ test('hashes legacy credentials, persists sessions, restricts CEO access, resets
     })
   });
   assert.equal(deliveryWithoutFee.status, 400);
+  const allDaySettings = await fetch(`http://127.0.0.1:${port}/api/admin/business-settings`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
+    body: JSON.stringify({
+      acceptingOrders: true, temporarilyClosed: false, pickupEnabled: false, deliveryEnabled: true,
+      deliveryAreas: ['Ajax'], deliveryFeePerItem: 12, deliveryFeeMode: 'per-order',
+      minimumLeadMinutes: 30, hours: { monday: { open: '00:00', close: '24:00' } }
+    })
+  });
+  assert.equal(allDaySettings.status, 200);
+  const allDayResult = await allDaySettings.json();
+  assert.equal(allDayResult.deliveryFeeMode, 'per-order');
+  assert.equal(allDayResult.hours.monday.close, '24:00');
   const savedPickupSettings = await fetch(`http://127.0.0.1:${port}/api/admin/business-settings`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Cookie: ownerCookie },
@@ -948,6 +974,14 @@ test('guest pickup checkout uses server customization prices, validates hours, a
         customizations: [{ id: 'add-cheese', name: 'Add cheese', price: 1.5 }]
       },
       {
+        id: 'guest-dessert',
+        name: 'Guest dessert',
+        category: 'Desserts',
+        price: 12,
+        stock: 5,
+        published: true
+      },
+      {
         id: 'PHLAPZ-SIG-TUNA',
         name: 'Tuna Sandwich',
         category: 'Signature Sandwiches',
@@ -1135,6 +1169,28 @@ test('guest pickup checkout uses server customization prices, validates hours, a
     assert.equal(deliveryOrder.data.order.shipping, 16);
     assert.equal(deliveryOrder.data.order.tax, 5.07);
     assert.equal(deliveryOrder.data.order.amount, 44.07);
+
+    const flatSettings = JSON.parse(fs.readFileSync(path.join(checkoutDir, 'business-settings.json'), 'utf8'));
+    flatSettings.deliveryFeePerItem = 12;
+    flatSettings.deliveryFeeMode = 'per-order';
+    flatSettings.hours = Object.fromEntries(Object.keys(flatSettings.hours)
+      .map((day) => [day, { open: '00:00', close: '24:00' }]));
+    fs.writeFileSync(path.join(checkoutDir, 'business-settings.json'), JSON.stringify(flatSettings));
+    const flatOrder = await createOrder({
+      paymentMethod: 'pay-at-pickup',
+      idempotencyKey: crypto.randomUUID(),
+      items: [{ id: 'guest-dessert', quantity: 2 }],
+      contact: {
+        name: 'Delivery Guest', email: 'delivery@example.test', phone: '555-0101',
+        fulfillmentMethod: 'delivery', street: '10 Main Street', city: 'Ajax',
+        province: 'ON', postalCode: 'L1S 1S2', country: 'CA'
+      }
+    });
+    assert.equal(flatOrder.response.status, 201, JSON.stringify(flatOrder.data));
+    assert.equal(flatOrder.data.order.subtotal, 24);
+    assert.equal(flatOrder.data.order.shipping, 12);
+    assert.equal(flatOrder.data.order.tax, 4.68);
+    assert.equal(flatOrder.data.order.amount, 40.68);
 
     const unsupportedCity = await createOrder({
       paymentMethod: 'pay-at-pickup',

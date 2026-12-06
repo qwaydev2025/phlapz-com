@@ -10,6 +10,7 @@ const { promisify } = require('util');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const multer = require('multer');
 const Stripe = require('stripe');
+const { validKitchenInterval, isWithinDeliveryHours } = require('./lib/kitchen-hours');
 const nodemailer = require('nodemailer');
 const { PostgresStore } = require('./lib/postgres-store');
 
@@ -352,6 +353,10 @@ function getBusinessSettings() {
     ? settings.deliveryAreas.filter((area) => typeof area === 'string').map((area) => area.trim()).filter(Boolean)
     : [];
   const rawDeliveryFee = settings.deliveryFeePerItem;
+  const deliveryFeeMode = settings.deliveryFeeMode === undefined ? 'per-sandwich' : settings.deliveryFeeMode;
+  if (!['per-sandwich', 'per-order'].includes(deliveryFeeMode)) {
+    throw new Error('Configured delivery fee mode is invalid.');
+  }
   const deliveryFeePerItem = rawDeliveryFee === null || rawDeliveryFee === undefined || rawDeliveryFee === ''
     ? null : Number(rawDeliveryFee);
   if (deliveryFeePerItem !== null
@@ -366,6 +371,7 @@ function getBusinessSettings() {
     deliveryEnabled: settings.deliveryEnabled === true && deliveryAreas.length > 0 && hasDeliveryFee,
     deliveryAreas,
     deliveryFeePerItem: hasDeliveryFee ? Math.round(deliveryFeePerItem * 100) / 100 : null,
+    deliveryFeeMode,
     timezone: 'America/Toronto',
     minimumLeadMinutes: Number.isInteger(settings.minimumLeadMinutes)
       ? Math.min(1440, Math.max(0, settings.minimumLeadMinutes)) : 30,
@@ -393,24 +399,8 @@ function isFoodOrderingAvailable(settings = getBusinessSettings()) {
   return foodOrderingEnabled && settings.acceptingOrders && !settings.temporarilyClosed
     && (settings.pickupEnabled || settings.deliveryEnabled) && Object.keys(settings.hours).some((day) => {
       const interval = settings.hours[day];
-      return interval && /^([01]\d|2[0-3]):[0-5]\d$/.test(interval.open)
-        && /^([01]\d|2[0-3]):[0-5]\d$/.test(interval.close)
-        && interval.open < interval.close;
+      return validKitchenInterval(interval);
     });
-}
-
-function isWithinDeliveryHours(settings, date = new Date()) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-    timeZone: settings.timezone,
-    weekday: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23'
-  }).formatToParts(date).map((part) => [part.type, part.value]));
-  const interval = settings.hours[String(parts.weekday || '').toLowerCase()];
-  if (!interval) return false;
-  const currentTime = `${parts.hour}:${parts.minute}`;
-  return currentTime >= interval.open && currentTime < interval.close;
 }
 
 function isValidPickupSlot(value, settings) {
@@ -428,8 +418,7 @@ function isValidPickupSlot(value, settings) {
   }).formatToParts(pickupDate);
   const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   const schedule = settings.hours[values.weekday.toLowerCase()];
-  if (!schedule || !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.open)
-    || !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule.close)) return false;
+  if (!validKitchenInterval(schedule)) return false;
   const minutes = Number(values.hour) * 60 + Number(values.minute);
   const [openHour, openMinute] = schedule.open.split(':').map(Number);
   const [closeHour, closeMinute] = schedule.close.split(':').map(Number);
@@ -2089,6 +2078,7 @@ app.get('/api/storefront-status', (req, res) => {
     deliveryEnabled: settings.deliveryEnabled,
     deliveryAreas: settings.deliveryAreas,
     deliveryFeePerItem: settings.deliveryFeePerItem,
+    deliveryFeeMode: settings.deliveryFeeMode,
     temporarilyClosed: settings.temporarilyClosed,
     minimumLeadMinutes: settings.minimumLeadMinutes,
     timezone: settings.timezone,
@@ -2128,9 +2118,7 @@ app.put('/api/admin/business-settings', (req, res) => {
   for (const day of dayNames) {
     const interval = body.hours[day];
     if (interval === null || interval === undefined) continue;
-    const validTime = (time) => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
-    if (!interval || !validTime(interval.open) || !validTime(interval.close)
-      || interval.open >= interval.close) {
+    if (!validKitchenInterval(interval)) {
       return res.status(400).json({ error: `Pickup hours for ${day} must use a valid open and close time on the same day.` });
     }
     hours[day] = { open: interval.open, close: interval.close };
@@ -2139,6 +2127,7 @@ app.put('/api/admin/business-settings', (req, res) => {
     ? body.deliveryAreas.map((area) => typeof area === 'string' ? area.trim() : '') : [];
   const deliveryAreaKeys = deliveryAreas.map((area) => area.toLowerCase());
   const rawDeliveryFee = body.deliveryFeePerItem;
+  const deliveryFeeMode = body.deliveryFeeMode === undefined ? 'per-sandwich' : body.deliveryFeeMode;
   const deliveryFeePerItem = rawDeliveryFee === null || rawDeliveryFee === undefined || rawDeliveryFee === ''
     ? null : Number(rawDeliveryFee);
   if (typeof body.acceptingOrders !== 'boolean' || typeof body.temporarilyClosed !== 'boolean'
@@ -2147,6 +2136,7 @@ app.put('/api/admin/business-settings', (req, res) => {
     || body.minimumLeadMinutes < 0 || body.minimumLeadMinutes > 1440
     || (deliveryFeePerItem !== null && (!Number.isFinite(deliveryFeePerItem)
       || deliveryFeePerItem < 0 || deliveryFeePerItem > 1000))
+    || !['per-sandwich', 'per-order'].includes(deliveryFeeMode)
     || deliveryAreas.length > 20 || deliveryAreas.some((area) => !/^[a-z][a-z .'-]{0,59}$/i.test(area))
     || new Set(deliveryAreaKeys).size !== deliveryAreaKeys.length
     || (body.deliveryEnabled && (deliveryAreas.length === 0 || deliveryFeePerItem === null))
@@ -2160,6 +2150,7 @@ app.put('/api/admin/business-settings', (req, res) => {
     deliveryEnabled: body.deliveryEnabled,
     deliveryAreas,
     deliveryFeePerItem: deliveryFeePerItem === null ? null : Math.round(deliveryFeePerItem * 100) / 100,
+    deliveryFeeMode,
     timezone: 'America/Toronto',
     minimumLeadMinutes: body.minimumLeadMinutes,
     hours
@@ -2344,7 +2335,8 @@ app.post('/api/create-checkout-session', async (req, res) => {
         sum + (['Signature Sandwiches', 'Loaded Sandwiches'].includes(productMap.get(item.id)?.category)
           ? item.quantity : 0), 0);
       const shipping = isFoodOrder
-        ? (isDelivery ? deliveryQuantity * businessSettings.deliveryFeePerItem : 0)
+        ? (isDelivery ? (businessSettings.deliveryFeeMode === 'per-order' ? 1 : deliveryQuantity)
+          * businessSettings.deliveryFeePerItem : 0)
         : retailSettings.shippingFee;
       const totals = getOrderTotals(normalizedItems, taxProvince, paymentSettings, taxCountry, shipping);
       if (totals.error) return { error: totals.error, status: 409 };

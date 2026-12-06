@@ -851,15 +851,22 @@
                     <textarea id="deliveryAreas" rows="3" maxlength="1200" placeholder="Add confirmed service areas only."></textarea>
                   </div>
                   <div class="field-group">
-                    <label for="deliveryFeePerItem">Delivery fee per sandwich (CAD)</label>
+                    <label for="deliveryFeePerItem">Delivery fee (CAD)</label>
                     <input id="deliveryFeePerItem" type="number" min="0" max="1000" step="0.01" />
+                  </div>
+                  <div class="field-group">
+                    <label for="deliveryFeeMode">Delivery fee charged</label>
+                    <select id="deliveryFeeMode">
+                      <option value="per-sandwich">Per sandwich</option>
+                      <option value="per-order">Per order</option>
+                    </select>
                   </div>
                   <div class="field-group">
                     <label for="minimumLeadMinutes">Minimum pickup notice (minutes)</label>
                     <input id="minimumLeadMinutes" type="number" min="0" max="1440" step="1" value="30" />
                   </div>
                   <div class="field-group">
-                    <label for="pickupHours">Weekly pickup hours (one day per line: Monday | 09:00 | 17:00)</label>
+                    <label for="pickupHours">Weekly kitchen hours (one day per line: Monday | 09:00 | 17:00; use 24:00 to close at midnight)</label>
                     <textarea id="pickupHours" rows="7" maxlength="1000" placeholder="Monday | 09:00 | 17:00"></textarea>
                   </div>
                   <button id="saveBusinessSettings" class="primary-button" type="button">Save food settings</button>
