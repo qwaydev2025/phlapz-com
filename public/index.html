@@ -3,24 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>PHLAPZ | Jamaican-Inspired Comfort Food</title>
-    <meta name="description" content="Jamaican-inspired sandwiches and comfort food from PHLAPZ. Browse the menu and order for pickup." />
-    <meta name="theme-color" content="#fffaf2" />
+    <title>PHLAPZ | Private Shop</title>
+    <meta name="description" content="Discover PHLAPZ Private Shop and our growing family of brands." />
+    <meta name="theme-color" content="#111820" />
     <link rel="canonical" href="https://www.phlapz.com/" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
     <a class="skip-link" href="#mainContent">Skip to content</a>
+    <div class="announcement-bar">
+      <span class="parent-announcement">PHLAPZ.COM · A WORLD OF POSSIBILITY</span>
+      <span class="announcement-divider" aria-hidden="true">/</span>
+      <a class="parent-announcement" href="/Sandwiches">VISIT THE PHLAPZ SANDWICH SHOP</a>
+      <span class="restaurant-announcement">TORONTO · LOCATION AND ORDERING DETAILS COMING SOON</span>
+    </div>
     <header class="topbar">
       <div class="brand-wrap">
-        <div class="brand-mark">P</div>
-        <div>
-          <div class="brand-name">PHLAPZ</div>
-          <div class="brand-sub">Jamaican-inspired comfort food</div>
-        </div>
+        <a class="brand-lockup" href="/" aria-label="PHLAPZ home">
+          <span class="brand-name">PHLAP<span class="brand-z">Z</span><small>.COM</small></span>
+          <span class="brand-sub parent-brand-sub">PRIVATE SHOP</span>
+          <span class="brand-sub restaurant-brand-sub">SANDWICH SHOP</span>
+        </a>
       </div>
 
       <button id="mobileNavToggle" class="mobile-nav-toggle" type="button" aria-label="Open navigation menu" aria-controls="mainNav" aria-expanded="false">
@@ -30,33 +36,195 @@
       </button>
 
       <nav id="mainNav" class="main-nav" aria-label="Main navigation">
-        <a href="#home" id="homeLink">Home</a>
-        <a href="#shop" id="shopLink">Menu</a>
-        <a href="#checkout" id="checkoutLink">Checkout</a>
+        <a href="/" id="homeLink" class="parent-nav-link">Home</a>
+        <a href="/private-shop" class="parent-nav-link">Private Shop</a>
+        <a href="/services" class="parent-nav-link">Services</a>
+        <a href="/Sandwiches" class="parent-nav-link">Sandwich Shop</a>
+        <a href="/private-shop" class="retail-nav-link">Shop All</a>
+        <a href="/private-shop#retailCatalog" class="retail-nav-link">Categories</a>
+        <a href="/services#serviceInquiry" class="services-nav-link">Request a Quote</a>
+        <a href="/Sandwiches#menu" class="restaurant-nav-link">Menu</a>
+        <a href="/Sandwiches#builder" class="restaurant-nav-link">Customize</a>
+        <a href="/Sandwiches#catering" class="restaurant-nav-link">Catering</a>
+        <a href="/Sandwiches#story" class="restaurant-nav-link">Our story</a>
+        <a href="/Sandwiches#location" class="restaurant-nav-link">Visit</a>
+        <a href="/Sandwiches#contact" class="restaurant-nav-link">Contact</a>
+        <a href="/" class="division-home-link">PHLAPZ</a>
         <a href="#admin" id="adminLink" class="hidden">Admin</a>
+        <a href="#divisionAdmin" id="divisionAdminLink" class="hidden">Division dashboard</a>
       </nav>
 
       <div class="account-strip">
-        <button id="cartButton" class="ghost-button">Cart (<span id="cartCount">0</span>)</button>
-        <button id="logoutButton" class="primary-button">Sign in</button>
+        <label class="header-search" for="headerSearch">
+          <span aria-hidden="true">⌕</span>
+          <input id="headerSearch" type="search" placeholder="Search" />
+        </label>
+        <button id="logoutButton" class="icon-button" type="button" aria-label="Customer account">♙</button>
+        <button id="myOrdersButton" class="icon-button hidden" type="button">My orders</button>
+        <button id="cartButton" class="cart-button" type="button" aria-label="Shopping cart">
+          <span>Order</span><span class="cart-count" id="cartCount">0</span>
+        </button>
       </div>
     </header>
 
     <main id="mainContent">
       <section id="homeSection" class="home-shell hidden">
-        <div class="homepage-banner">
-          <img src="/phlapz-showcase.png" alt="Phlapz.com specialty goods" class="homepage-image" />
-          <div class="homepage-overlay"></div>
-          <div class="homepage-cta">
-            <div class="homepage-text">
-              <p class="homepage-tagline">RETAIL &amp; IMPORT/EXPORT</p>
-              <h1>Everyday products, thoughtfully selected.</h1>
-            </div>
-            <div class="homepage-buttons">
-              <button class="primary-button" id="homeToShopBtn">Browse Our Collection</button>
-            </div>
+        <div class="parent-hero">
+          <div class="parent-hero-copy">
+            <p class="eyebrow">PHLAPZ · 1001737608 ONTARIO INC.</p>
+            <h1>Built for<br /><span>what’s next.</span></h1>
+            <p>One parent brand. Three distinct businesses. Discover the PHLAPZ divisions and find the right place to start.</p>
+            <a class="primary-button" href="#divisions">Explore our divisions <span aria-hidden="true">↓</span></a>
           </div>
+          <div class="parent-hero-signature" aria-hidden="true">PHLAP<span>Z</span></div>
         </div>
+        <section class="division-directory" id="divisions" aria-labelledby="divisionHeading">
+          <div class="division-directory-heading">
+            <p class="eyebrow">ONE PHLAPZ. THREE DIRECTIONS.</p>
+            <h2 id="divisionHeading">Find your<br /><span>PHLAPZ.</span></h2>
+          </div>
+          <div class="division-cards">
+            <a class="division-card division-retail" href="/private-shop">
+              <span>01 / COMMERCE</span>
+              <strong>PHLAPZ<br />Private Shop</strong>
+              <p>A growing online collection. Product availability and checkout depend on confirmed store setup.</p>
+              <span class="division-card-link">Explore the shop <b aria-hidden="true">↗</b></span>
+            </a>
+            <a class="division-card division-services" href="/services">
+              <span>02 / PROPERTY SERVICES</span>
+              <strong>PHLAPZ<br />Services</strong>
+              <p>Property management and snow removal enquiries for residential and commercial properties.</p>
+              <span class="division-card-link">Request a quote <b aria-hidden="true">↗</b></span>
+            </a>
+            <a class="division-card division-sandwiches" href="/Sandwiches">
+              <span>03 / FOOD</span>
+              <strong>PHLAPZ<br />Sandwich Shop</strong>
+              <p>Built different. Made fresh. Discover the proposed menu and check current ordering availability.</p>
+              <span class="division-card-link">Visit the sandwich shop <b aria-hidden="true">↗</b></span>
+            </a>
+          </div>
+        </section>
+      </section>
+
+      <section id="privateShopSection" class="private-shop-shell hidden">
+        <section class="retail-hero">
+          <div>
+            <p class="eyebrow">PHLAPZ · PRIVATE SHOP</p>
+            <h1>Discover<br /><span>what’s next.</span></h1>
+            <p>Explore the PHLAPZ collection. Product descriptions, stock, price, and shipping availability are confirmed on each listing.</p>
+            <p class="retail-order-status" id="retailAvailability">Checking shop availability…</p>
+          </div>
+          <div class="retail-hero-mark" aria-hidden="true">P<span>Z</span></div>
+        </section>
+        <section id="retailCatalog" class="retail-catalog" aria-labelledby="retailCatalogHeading">
+          <div class="retail-catalog-heading">
+            <div>
+              <p class="eyebrow">THE PRIVATE SHOP</p>
+              <h2 id="retailCatalogHeading">Browse the collection.</h2>
+            </div>
+            <p>Only published products appear here. Checkout stays unavailable until payment, shipping, tax, and order acceptance are configured.</p>
+          </div>
+          <div class="retail-catalog-tools">
+            <label for="retailSearch">Search products
+              <input id="retailSearch" type="search" placeholder="Search by name or detail" />
+            </label>
+            <select id="retailCategoryFilter" aria-label="Filter products by category">
+              <option value="All">All categories</option>
+            </select>
+            <select id="retailSort" aria-label="Sort products by price">
+              <option value="default">Default order</option>
+              <option value="price-ascending">Price: low to high</option>
+              <option value="price-descending">Price: high to low</option>
+            </select>
+          </div>
+          <div id="retailProductGrid" class="product-grid retail-product-grid"></div>
+          <section id="retailProductDetail" class="retail-product-detail hidden" aria-live="polite">
+            <button type="button" class="text-button" id="retailDetailBack">← Back to the collection</button>
+            <div id="retailDetailContent"></div>
+          </section>
+        </section>
+      </section>
+
+      <section id="servicesSection" class="services-shell hidden">
+        <section class="services-hero">
+          <div class="services-hero-copy">
+            <p class="eyebrow">PHLAPZ SERVICES · PROPERTY CARE</p>
+            <h1>Reliable service.<br /><span>Clear communication.</span></h1>
+            <p>Property management and snow removal enquiries for residential and commercial properties. Tell us about your site and we’ll confirm whether we can help.</p>
+            <a class="primary-button" href="#serviceInquiry">Request a quote <span aria-hidden="true">↗</span></a>
+            <p class="services-area-note"><strong>Service area:</strong> To be confirmed with each enquiry. No coverage is represented as guaranteed.</p>
+          </div>
+          <div class="services-hero-art" aria-hidden="true"><span>PHLAPZ</span><strong>SERVICES</strong></div>
+        </section>
+        <section class="service-offerings" aria-labelledby="serviceOfferingsHeading">
+          <div class="service-offerings-heading">
+            <p class="eyebrow">BUILT AROUND YOUR PROPERTY</p>
+            <h2 id="serviceOfferingsHeading">Services for<br /><span>every season.</span></h2>
+          </div>
+          <div class="service-offering-grid">
+            <article><span>01</span><h3>Property management</h3><p>Discuss ongoing property-care needs, maintenance coordination, and site requirements with our team.</p><small>Scope and availability are confirmed by quote.</small></article>
+            <article><span>02</span><h3>Snow removal</h3><p>Request seasonal or per-event snow-clearing support for a residential or commercial property.</p><small>Response standards, equipment, and service levels are not yet published.</small></article>
+            <article class="commercial-priority"><span>PRIORITY ENQUIRIES</span><h3>Commercial properties</h3><p>Share your property type, approximate site requirements, and timing for a commercial follow-up.</p><a href="#serviceInquiry">Start a commercial enquiry ↗</a></article>
+          </div>
+        </section>
+        <section class="service-inquiry-section" id="serviceInquiry" aria-labelledby="serviceInquiryHeading">
+          <div>
+            <p class="eyebrow">TELL US WHAT YOU NEED</p>
+            <h2 id="serviceInquiryHeading">Request a<br /><span>service quote.</span></h2>
+            <p>Submitting this form records an enquiry. It is not a service booking, quote, or confirmation of coverage.</p>
+            <p class="service-contact-placeholder">Phone, service address, rates, and operating hours will be published when confirmed.</p>
+          </div>
+          <form id="serviceInquiryForm" class="service-inquiry-form">
+            <div class="field-grid">
+              <div class="field-group">
+                <label for="serviceCustomerType">Customer type</label>
+                <select id="serviceCustomerType" name="customerType" required>
+                  <option value="commercial">Commercial</option>
+                  <option value="residential">Residential</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="serviceType">Service</label>
+                <select id="serviceType" name="serviceType" required>
+                  <option value="property-management">Property management</option>
+                  <option value="snow-removal">Snow removal</option>
+                  <option value="both">Both / not sure</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="serviceName">Name or organization</label>
+              <input id="serviceName" name="name" type="text" maxlength="120" autocomplete="name" required />
+            </div>
+            <div class="field-grid">
+              <div class="field-group">
+                <label for="serviceEmail">Email</label>
+                <input id="serviceEmail" name="email" type="email" maxlength="254" autocomplete="email" required />
+              </div>
+              <div class="field-group">
+                <label for="servicePhone">Phone (optional)</label>
+                <input id="servicePhone" name="phone" type="tel" maxlength="40" autocomplete="tel" />
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field-group">
+                <label for="serviceCity">Property city</label>
+                <input id="serviceCity" name="city" type="text" maxlength="80" autocomplete="address-level2" required />
+              </div>
+              <div class="field-group">
+                <label for="servicePostalCode">Postal code (optional)</label>
+                <input id="servicePostalCode" name="postalCode" type="text" maxlength="16" autocomplete="postal-code" />
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="serviceDetails">Property and service details</label>
+              <textarea id="serviceDetails" name="details" rows="5" maxlength="3000" placeholder="Property type, approximate size, requested timing, and any relevant requirements." required></textarea>
+            </div>
+            <p class="service-privacy-note">Share only information needed to evaluate this enquiry. Do not include access codes, payment details, or sensitive personal information.</p>
+            <button class="primary-button" id="serviceInquirySubmit" type="submit">Send quote enquiry</button>
+            <p id="serviceInquiryResult" class="form-result" role="status" aria-live="polite"></p>
+          </form>
+        </section>
       </section>
 
       <section id="authSection" class="auth-shell hidden">
@@ -72,8 +240,8 @@
             </div>
           </div>
         <div class="auth-card">
-          <h1>Access the catalog with your account.</h1>
-          <p class="auth-copy">Only approved members can view products and place orders. Create an account or sign in to unlock your pricing.</p>
+          <h1>Your PHLAPZ account.</h1>
+          <p class="auth-copy">Sign in to manage your account and food orders, or create an account to get started.</p>
           <p class="support-note">Need help? Contact <a href="mailto:support@phlapz.com">support@phlapz.com</a></p>
 
           <div class="auth-tabs">
@@ -121,73 +289,166 @@
         </div>
       </section>
 
-      <section id="storeSection" class="store-shell">
-        <div class="hero-banner">
-          <div class="hero-copy">
-            <p class="eyebrow">JAMAICAN-INSPIRED STREET FOOD · TORONTO</p>
-            <h1>Island flavour.<br />Made fresh.</h1>
-            <p>Jamaican-inspired comfort food, made fresh and served with a little extra soul.</p>
-            <a class="primary-button hero-order-link" href="#menu" id="heroMenuLink">See what’s cooking <span aria-hidden="true">↓</span></a>
-            <div class="hero-meta">
-              <span id="storefrontAvailability">Checking order availability…</span>
-              <strong id="memberName">PHLAPZ Kitchen</strong>
+      <section id="storeSection" class="restaurant-shell hidden">
+        <section class="restaurant-hero" id="restaurantHome">
+          <div class="restaurant-hero-copy">
+            <p class="eyebrow">PHLAPZ SANDWICH SHOP · TORONTO, ON</p>
+            <h1>Built different.<br /><span>Made fresh.</span></h1>
+            <p>Big flavour. Thoughtful ingredients. Sandwiches made for the way Toronto moves.</p>
+            <div class="restaurant-hero-actions">
+              <a class="primary-button" href="#menu">Order online <span aria-hidden="true">↗</span></a>
+              <a class="restaurant-outline-button" href="#catering">Catering inquiries</a>
             </div>
-          </div>
-          <div class="hero-food-visual">
-            <img src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&amp;fit=crop&amp;w=1400&amp;q=85" alt="Freshly made burger stacked with greens, tomato, and pickles" fetchpriority="high" />
-            <span class="hero-food-stamp">GOOD FOOD<br />GOOD MOOD</span>
-          </div>
-        </div>
-
-        <div class="brand-story">
-          <div class="brand-story-intro">
-            <p class="eyebrow small">THE PHLAPZ WAY</p>
-            <h3>Comfort food with a little island soul.</h3>
-          </div>
-          <p class="brand-story-copy">From our signature fried-egg sandwich to Jamaican patties, we bring bold, familiar flavours to the everyday.</p>
-          <div class="brand-story-details">
-            <p id="kitchenHours">Kitchen hours are being confirmed.</p>
-            <p>Pickup in Toronto · Made fresh to order</p>
-          </div>
-        </div>
-
-        <section class="featured-products" id="menu" aria-labelledby="featuredHeading">
-          <div class="catalog-topbar">
-            <div>
-              <p class="eyebrow small">MADE FOR BIG CRAVINGS</p>
-              <h2 id="featuredHeading">The menu</h2>
+            <div class="restaurant-order-status">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="storefrontAvailability">Checking pickup and delivery availability…</span>
             </div>
-            <label class="menu-search-label" for="menuSearch">Find a favourite
-              <input id="menuSearch" type="search" placeholder="Search the menu" />
-            </label>
+            <strong id="memberName" class="restaurant-member-name">PHLAPZ SANDWICH SHOP</strong>
           </div>
-          <div id="featuredProductGrid" class="product-grid featured-grid"></div>
+          <div class="restaurant-hero-photo">
+            <img src="https://images.unsplash.com/photo-1553909489-cd47e0907980?auto=format&amp;fit=crop&amp;w=1400&amp;q=88" alt="Freshly prepared sandwich with greens and tomato" fetchpriority="high" />
+            <span class="photo-caption">MADE FRESH · TORONTO</span>
+          </div>
         </section>
 
-        <div class="catalog-layout single-layout">
-          <div class="catalog-panel">
-            <div class="catalog-topbar">
-              <div>
-                <p class="eyebrow small">PICK YOUR PHLAPZ</p>
-                <h3>Good food, your way</h3>
-              </div>
-              <select id="categoryFilter">
-                <option value="All">All categories</option>
-                <option value="Signature Sandwiches">Signature Sandwiches</option>
-                <option value="Loaded Sandwiches">Loaded Sandwiches</option>
-                <option value="Jamaican Patties">Jamaican Patties</option>
-                <option value="Combos">Combos</option>
-                <option value="Drinks">Drinks</option>
-              </select>
-            </div>
-
-            <div id="productGrid" class="product-grid"></div>
-          </div>
+        <div class="restaurant-perks" aria-label="Order options">
+          <div><span>01</span><strong>Walk in</strong><small>Location details to be confirmed</small></div>
+          <div><span>02</span><strong>Pick up</strong><small>Ordering availability to be confirmed</small></div>
+          <div><span>03</span><strong>Delivery</strong><small>Service details to be confirmed</small></div>
+          <div><span>04</span><strong>Catering</strong><small>For teams, meetings, and events</small></div>
         </div>
-        <section class="channel-notice" aria-labelledby="channelsHeading">
-          <p class="eyebrow small">ONE KITCHEN, ONE CLEAR ORDER QUEUE</p>
-          <h2 id="channelsHeading">Order direct from PHLAPZ</h2>
-          <p>Uber Eats, DoorDash, and SkipTheDishes are future channels. They are not connected to this website today.</p>
+
+        <section class="restaurant-menu-section" id="menu" aria-labelledby="featuredHeading">
+          <div class="restaurant-section-heading">
+            <div>
+              <p class="eyebrow">THE PHLAPZ MENU</p>
+              <h2 id="featuredHeading">Sandwiches with<br /><span>something to say.</span></h2>
+            </div>
+            <p>Browse the current menu. Ingredients, allergens, prices, and availability are managed by the shop team; items without verified details stay unavailable for ordering.</p>
+          </div>
+          <div class="restaurant-catalog-tools">
+            <label for="catalogSearch">Find your sandwich
+              <input id="catalogSearch" type="search" placeholder="Search the menu" />
+            </label>
+            <select id="categoryFilter" aria-label="Filter by menu category">
+              <option value="All">All categories</option>
+              <option value="Signature Sandwiches">Signature sandwiches</option>
+              <option value="Loaded Sandwiches">Loaded sandwiches</option>
+              <option value="Jamaican Patties">Jamaican patties</option>
+              <option value="Combos">Combos</option>
+              <option value="Drinks">Drinks</option>
+            </select>
+          </div>
+          <div id="featuredProductGrid" class="product-grid featured-grid"></div>
+          <div id="productGrid" class="product-grid"></div>
+        </section>
+
+        <section class="sandwich-builder-section" id="builder" aria-labelledby="builderHeading">
+          <div class="builder-number">PHLAPZ<br />BUILD / 01</div>
+          <div class="builder-copy">
+            <p class="eyebrow">MAKE IT YOURS</p>
+            <h2 id="builderHeading">Your sandwich.<br /><span>Your call.</span></h2>
+            <p>Choose a menu item and select the options shown on its card. The shop sets available add-ons and prices; your selection is shown in your cart before checkout.</p>
+            <a class="restaurant-outline-button" href="#menu">Choose a sandwich <span aria-hidden="true">↓</span></a>
+          </div>
+          <div class="builder-steps">
+            <div><span>01</span><strong>Pick your base</strong><small>Select an available sandwich from the menu.</small></div>
+            <div><span>02</span><strong>Add available extras</strong><small>Options and modifier prices are configured by the shop.</small></div>
+            <div><span>03</span><strong>Review before checkout</strong><small>Confirm the full selection and total in your cart.</small></div>
+          </div>
+        </section>
+
+        <section class="restaurant-story-section" id="story" aria-labelledby="storyHeading">
+          <div class="story-image">
+            <img src="https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&amp;fit=crop&amp;w=1000&amp;q=85" alt="A freshly made sandwich served on a board" loading="lazy" />
+          </div>
+          <div class="story-copy">
+            <p class="eyebrow">A TORONTO ORIGINAL IN THE MAKING</p>
+            <h2 id="storyHeading">Good food.<br /><span>No shortcuts.</span></h2>
+            <p>PHLAPZ Sandwich Shop is being built around a simple idea: make a great sandwich, make it fresh, and make it your own. From a quick lunch to a team order, we're here to bring a little more flavour to the day.</p>
+            <a class="story-link" href="#location">Find shop details <span aria-hidden="true">↗</span></a>
+          </div>
+        </section>
+
+        <section class="catering-section" id="catering" aria-labelledby="cateringHeading">
+          <div class="catering-stamp">GROUP<br />ORDERS</div>
+          <div>
+            <p class="eyebrow">GOOD THINGS ARE BETTER SHARED</p>
+            <h2 id="cateringHeading">Catering for<br /><span>the whole crew.</span></h2>
+          </div>
+          <div class="catering-copy">
+            <p>Planning lunch for an office, meeting, construction crew, event, or private gathering? Tell us what you're planning and we'll help confirm availability, portions, timing, and pricing.</p>
+            <a class="primary-button" href="#cateringRequestForm">Request catering details <span aria-hidden="true">↗</span></a>
+            <small>This form records an enquiry, not a confirmed booking or price. Availability and package details are confirmed by the shop.</small>
+          </div>
+          <form id="cateringRequestForm" class="catering-request-form">
+            <div class="field-grid">
+              <div class="field-group">
+                <label for="cateringName">Name</label>
+                <input id="cateringName" name="name" type="text" maxlength="120" required />
+              </div>
+              <div class="field-group">
+                <label for="cateringOrganization">Organization (optional)</label>
+                <input id="cateringOrganization" name="organization" type="text" maxlength="120" />
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field-group">
+                <label for="cateringEmail">Email</label>
+                <input id="cateringEmail" name="email" type="email" maxlength="254" required />
+              </div>
+              <div class="field-group">
+                <label for="cateringPhone">Phone (optional)</label>
+                <input id="cateringPhone" name="phone" type="tel" maxlength="40" />
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field-group">
+                <label for="cateringQuantity">Estimated sandwich quantity</label>
+                <input id="cateringQuantity" name="quantity" type="number" min="1" max="10000" step="1" required />
+              </div>
+              <div class="field-group">
+                <label for="cateringPackage">Package size or preference (optional)</label>
+                <input id="cateringPackage" name="packagePreference" type="text" maxlength="160" placeholder="Tell us what you have in mind" />
+              </div>
+            </div>
+            <div class="field-grid">
+              <div class="field-group">
+                <label for="cateringCity">Event city</label>
+                <input id="cateringCity" name="city" type="text" maxlength="80" required />
+              </div>
+              <div class="field-group">
+                <label for="cateringDate">Requested event date and time (optional)</label>
+                <input id="cateringDate" name="requestedDate" type="datetime-local" />
+              </div>
+            </div>
+            <div class="field-group">
+              <label for="cateringDetails">Event and catering details</label>
+              <textarea id="cateringDetails" name="details" rows="4" minlength="10" maxlength="3000" required></textarea>
+            </div>
+            <button type="submit" class="primary-button" id="cateringSubmit">Send catering enquiry</button>
+            <p id="cateringResult" class="form-result" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section class="restaurant-location-section" id="location" aria-labelledby="locationHeading">
+          <div>
+            <p class="eyebrow">COME THROUGH</p>
+            <h2 id="locationHeading">Toronto,<br /><span>Ontario.</span></h2>
+            <p>Our first shop is planned for Toronto. Street address and opening hours will be posted once confirmed.</p>
+          </div>
+          <div class="location-detail-card">
+            <div><span>LOCATION</span><strong>Toronto, Ontario, Canada</strong><small>Street address to be confirmed</small></div>
+            <div><span>HOURS</span><strong id="kitchenHours">Opening hours to be confirmed</strong></div>
+            <div><span>ORDER STATUS</span><strong id="restaurantOrderDetails">Pickup and delivery details are being confirmed.</strong></div>
+          </div>
+        </section>
+
+        <section class="restaurant-contact-section" id="contact" aria-labelledby="restaurantContactHeading">
+          <p class="eyebrow">QUESTIONS, SPECIAL REQUESTS, OR CATERING?</p>
+          <h2 id="restaurantContactHeading">Let's talk sandwiches<span>.</span></h2>
+          <p>Restaurant phone and direct contact details will be added when confirmed.</p>
+          <a href="mailto:support@phlapz.com">Contact PHLAPZ support <span aria-hidden="true">↗</span></a>
         </section>
       </section>
 
@@ -206,7 +467,11 @@
               </div>
               <div id="cartItems" class="cart-items"></div>
               <div class="checkout-fields">
-                <h3>Your pickup order</h3>
+                <h3 id="checkoutFieldsHeading">Delivery details</h3>
+                <div class="field-group">
+                  <label for="checkoutFulfillmentMethod">Fulfillment</label>
+                  <select id="checkoutFulfillmentMethod" required></select>
+                </div>
                 <div class="field-grid">
                   <div class="field-group">
                     <label for="checkoutName">Full name</label>
@@ -221,20 +486,51 @@
                   <label for="checkoutPhone">Phone</label>
                   <input id="checkoutPhone" type="tel" maxlength="40" autocomplete="tel" />
                 </div>
-                <div class="field-group">
+                <div id="deliveryAddressFields" class="hidden">
+                  <div class="field-group">
+                    <label for="checkoutStreet">Street address</label>
+                    <input id="checkoutStreet" type="text" maxlength="120" autocomplete="street-address" />
+                  </div>
+                  <div class="field-group">
+                    <label for="checkoutUnit">Apartment or unit (optional)</label>
+                    <input id="checkoutUnit" type="text" maxlength="40" autocomplete="address-line2" />
+                  </div>
+                  <div class="field-grid">
+                    <div class="field-group">
+                      <label for="checkoutCity">Delivery city</label>
+                      <input id="checkoutCity" type="text" maxlength="80" autocomplete="address-level2" />
+                    </div>
+                    <div class="field-group">
+                      <label for="checkoutPostalCode">Postal code</label>
+                      <input id="checkoutPostalCode" type="text" maxlength="16" autocomplete="postal-code" />
+                    </div>
+                  </div>
+                  <div class="field-grid">
+                    <div class="field-group">
+                      <label for="checkoutProvince">Province or region code</label>
+                      <input id="checkoutProvince" type="text" maxlength="2" value="ON" autocomplete="address-level1" />
+                    </div>
+                    <div class="field-group">
+                      <label for="checkoutCountry">Country code</label>
+                      <input id="checkoutCountry" type="text" maxlength="2" value="CA" autocomplete="country" />
+                    </div>
+                  </div>
+                  <p id="deliveryTerms" class="checkout-note"></p>
+                </div>
+                <div id="pickupTimeField" class="field-group hidden">
                   <label for="checkoutPickupTime">Pickup time</label>
                   <input id="checkoutPickupTime" type="datetime-local" required />
-                  <small>Available pickup times will follow the kitchen’s published hours.</small>
+                  <small>Shipping and fulfillment details will be confirmed before your order is processed.</small>
                 </div>
                 <div class="field-group">
                   <label for="checkoutNotes">Order notes (optional)</label>
-                  <textarea id="checkoutNotes" rows="3" maxlength="1000" placeholder="Anything the kitchen should know?"></textarea>
+                  <textarea id="checkoutNotes" rows="3" maxlength="1000" placeholder="Anything we should know?"></textarea>
                 </div>
                 <div class="field-group">
                   <label for="paymentMethod">Payment method</label>
                   <select id="paymentMethod" required></select>
                 </div>
-                <p id="paymentInstructionsPreview" class="checkout-note">Pickup only. Delivery is not available.</p>
+                <p id="paymentInstructionsPreview" class="checkout-note">Pay securely online with Stripe.</p>
               </div>
             </div>
 
@@ -246,8 +542,8 @@
                   <strong id="subtotalValue">$0.00</strong>
                 </div>
                 <div class="summary-row">
-                  <span>Shipping</span>
-                  <strong id="shippingValue">Arranged after review</strong>
+                  <span id="deliveryFeeLabel">Delivery fee</span>
+                  <strong id="shippingValue">$0.00</strong>
                 </div>
                 <div class="summary-row">
                   <span>Tax</span>
@@ -258,12 +554,26 @@
                   <strong id="subtotalValueFinal">$0.00</strong>
                 </div>
               </div>
-              <button class="primary-button wide" id="checkoutButton">Place order</button>
+              <button class="primary-button wide" id="checkoutButton">Pay with Stripe</button>
               <div id="orderResult" class="order-result hidden" role="status" aria-live="polite"></div>
               <p class="product-description">Payment verification and owner approval are tracked separately.</p>
             </aside>
           </div>
         </div>
+      </section>
+
+      <section id="customerOrdersSection" class="customer-orders-shell hidden" aria-labelledby="customerOrdersHeading">
+        <button id="customerOrdersBack" class="text-button" type="button">Back to shop</button>
+        <p class="eyebrow small">YOUR PHLAPZ ORDERS</p>
+        <h2 id="customerOrdersHeading">Order status</h2>
+        <div id="customerOrdersList" class="customer-orders-list" aria-live="polite"></div>
+      </section>
+
+      <section id="divisionAdminSection" class="admin-shell hidden" aria-labelledby="divisionAdminHeading">
+        <button id="divisionAdminBack" class="text-button" type="button">Back to site</button>
+        <p class="eyebrow small">PHLAPZ OPERATIONS</p>
+        <h2 id="divisionAdminHeading">Division dashboard</h2>
+        <div id="divisionAdminContent" class="division-dashboard-content" aria-live="polite"></div>
       </section>
 
       <section id="adminSection" class="admin-shell hidden">
@@ -282,6 +592,8 @@
               <button class="admin-tab" data-admin-view="products">Products</button>
               <button class="admin-tab" data-admin-view="members">Members</button>
               <button class="admin-tab" data-admin-view="orders">Orders</button>
+              <button class="admin-tab" data-admin-view="catering">Catering</button>
+              <button class="admin-tab" data-admin-view="services">Service enquiries</button>
               <button class="admin-tab" data-admin-view="settings">Settings</button>
               <button class="admin-tab hidden" id="ceoAdminTab" data-admin-view="ceo">AI CEO</button>
             </nav>
@@ -302,8 +614,8 @@
             </header>
 
             <div class="admin-showcase">
-              <img src="/phlapz-showcase.png" alt="PHLAPZ Candy Collection" class="admin-showcase-image" />
-              <div class="admin-showcase-label">Your Premium Candy Collection</div>
+              <img src="/phlapz-showcase.png" alt="" class="admin-showcase-image" />
+              <div class="admin-showcase-label">PHLAPZ · PRIVATE SHOP</div>
             </div>
 
             <div id="adminOverviewPanel" class="admin-panel active">
@@ -348,17 +660,20 @@
                 <input id="adminProductSearch" type="search" placeholder="Search products" />
                 <select id="adminProductCategoryFilter">
                   <option value="All">All categories</option>
+                  <option value="Machinery &amp; Equipment">Machinery &amp; Equipment</option>
+                  <option value="Outdoor &amp; Garden">Outdoor &amp; Garden</option>
+                  <option value="Automotive">Automotive</option>
+                  <option value="Electronics">Electronics</option>
+                  <option value="Home &amp; Living">Home &amp; Living</option>
+                  <option value="Tools &amp; Hardware">Tools &amp; Hardware</option>
+                  <option value="Lifestyle &amp; Accessories">Lifestyle &amp; Accessories</option>
+                  <option value="Snowblowers">Snowblowers</option>
+                  <option value="General Merchandise">General Merchandise</option>
                   <option value="Signature Sandwiches">Signature Sandwiches</option>
                   <option value="Loaded Sandwiches">Loaded Sandwiches</option>
                   <option value="Jamaican Patties">Jamaican Patties</option>
                   <option value="Combos">Combos</option>
                   <option value="Drinks">Drinks</option>
-                  <option value="Electric Bikes">Electric Bikes</option>
-                  <option value="Bike Accessories">Bike Accessories</option>
-                  <option value="Candy &amp; Snacks">Candy &amp; Snacks</option>
-                  <option value="Electronics">Electronics</option>
-                  <option value="General Merchandise">General Merchandise</option>
-                  <option value="Snowblowers">Snowblowers</option>
                 </select>
               </div>
 
@@ -366,22 +681,25 @@
                 <form id="productForm" class="product-form">
                   <div class="field-group">
                     <label for="productName">Product name</label>
-                    <input id="productName" name="name" type="text" placeholder="Example: Signature Meal Box" required />
+                    <input id="productName" name="name" type="text" placeholder="Example: Signature Sandwich" required />
                   </div>
                   <div class="field-group">
                     <label for="productCategory">Category</label>
                     <select id="productCategory" name="category">
+                      <option value="Machinery &amp; Equipment">Machinery &amp; Equipment</option>
+                      <option value="Outdoor &amp; Garden">Outdoor &amp; Garden</option>
+                      <option value="Automotive">Automotive</option>
+                      <option value="Electronics">Electronics</option>
+                      <option value="Home &amp; Living">Home &amp; Living</option>
+                      <option value="Tools &amp; Hardware">Tools &amp; Hardware</option>
+                      <option value="Lifestyle &amp; Accessories">Lifestyle &amp; Accessories</option>
+                      <option value="Snowblowers">Snowblowers</option>
+                      <option value="General Merchandise">General Merchandise</option>
                       <option value="Signature Sandwiches">Signature Sandwiches</option>
                       <option value="Loaded Sandwiches">Loaded Sandwiches</option>
                       <option value="Jamaican Patties">Jamaican Patties</option>
                       <option value="Combos">Combos</option>
                       <option value="Drinks">Drinks</option>
-                      <option value="Electric Bikes">Electric Bikes</option>
-                      <option value="Bike Accessories">Bike Accessories</option>
-                      <option value="Candy &amp; Snacks">Candy &amp; Snacks</option>
-                      <option value="Electronics">Electronics</option>
-                      <option value="General Merchandise">General Merchandise</option>
-                      <option value="Snowblowers">Snowblowers</option>
                     </select>
                   </div>
                   <div class="field-group">
@@ -417,7 +735,7 @@
                     <input id="productPreparationMinutes" name="preparationMinutes" type="number" min="0" max="1440" step="1" />
                   </div>
                   <div class="field-group">
-                    <label for="productCustomizations">Optional add-ons (one per line: Add cheese | 1.50)</label>
+                    <label for="productCustomizations">Custom options (one per line: Group | name | price; or name | price for Extras)</label>
                     <textarea id="productCustomizations" name="customizations" rows="4" maxlength="2000"></textarea>
                   </div>
                   <div class="field-group publish-field">
@@ -452,6 +770,11 @@
                 <div class="panel-header-row">
                   <h4>Orders</h4>
                   <div class="toolbar-inline">
+                    <select id="orderDivisionFilter" aria-label="Filter by division">
+                      <option value="all">All divisions</option>
+                      <option value="restaurant">Sandwich Shop</option>
+                      <option value="retail">Private Shop</option>
+                    </select>
                     <input id="orderSearch" class="search-input" type="search" placeholder="Search orders" />
                     <select id="orderStatusFilter">
                       <option value="All">All statuses</option>
@@ -477,11 +800,37 @@
               </div>
             </div>
 
+            <div id="adminServicesPanel" class="admin-panel hidden">
+              <div class="admin-list-panel members-panel">
+                <div class="panel-header-row">
+                  <div>
+                    <p class="eyebrow small">PHLAPZ SERVICES</p>
+                    <h4>Service quote enquiries</h4>
+                  </div>
+
+                  <div id="adminCateringPanel" class="admin-panel hidden">
+                    <div class="admin-list-panel members-panel">
+                      <div class="panel-header-row">
+                        <div>
+                          <p class="eyebrow small">SANDWICH SHOP</p>
+                          <h4>Catering enquiries</h4>
+                        </div>
+                        <button id="refreshCateringInquiries" class="primary-button">Refresh enquiries</button>
+                      </div>
+                      <div id="adminCateringInquiriesList" class="member-list"></div>
+                    </div>
+                  </div>
+                  <button id="refreshServiceInquiries" class="primary-button">Refresh enquiries</button>
+                </div>
+                <div id="adminServiceInquiriesList" class="member-list"></div>
+              </div>
+            </div>
+
             <div id="adminSettingsPanel" class="admin-panel hidden">
               <div class="admin-grid">
                 <div class="admin-list-panel">
-                  <h4>Pickup operations</h4>
-                  <p class="product-description">Website access stays available 24/7. Orders are accepted only when the feature flag is enabled, order acceptance is on, pickup is available, and a requested time falls within the published Toronto kitchen hours. Pickup requests remain subject to owner review.</p>
+                  <h4>Food fulfillment &amp; hours</h4>
+                  <p class="product-description">Website access stays available 24/7. Orders are accepted only when the feature flag is enabled, order acceptance is on, a fulfillment option is available, and the order is placed during posted Toronto kitchen hours. Delivery requests are ASAP; pickup requests need a selected time.</p>
                   <div class="field-group publish-field">
                     <label><input id="acceptingOrders" type="checkbox" /> Accept online food orders</label>
                   </div>
@@ -491,6 +840,17 @@
                   <div class="field-group publish-field">
                     <label><input id="pickupEnabled" type="checkbox" /> Pickup available</label>
                   </div>
+                  <div class="field-group publish-field">
+                    <label><input id="deliveryEnabled" type="checkbox" /> Delivery available</label>
+                  </div>
+                  <div class="field-group">
+                    <label for="deliveryAreas">Delivery cities (one per line)</label>
+                    <textarea id="deliveryAreas" rows="3" maxlength="1200" placeholder="Add confirmed service areas only."></textarea>
+                  </div>
+                  <div class="field-group">
+                    <label for="deliveryFeePerItem">Delivery fee per sandwich (CAD)</label>
+                    <input id="deliveryFeePerItem" type="number" min="0" max="1000" step="0.01" />
+                  </div>
                   <div class="field-group">
                     <label for="minimumLeadMinutes">Minimum pickup notice (minutes)</label>
                     <input id="minimumLeadMinutes" type="number" min="0" max="1440" step="1" value="30" />
@@ -499,12 +859,24 @@
                     <label for="pickupHours">Weekly pickup hours (one day per line: Monday | 09:00 | 17:00)</label>
                     <textarea id="pickupHours" rows="7" maxlength="1000" placeholder="Monday | 09:00 | 17:00"></textarea>
                   </div>
-                  <button id="saveBusinessSettings" class="primary-button" type="button">Save pickup settings</button>
-                  <p class="product-description">Online ordering also requires <code>FOOD_ORDERING_ENABLED=true</code> in the server environment. Delivery is disabled. Marketplace platforms are not connected.</p>
+                  <button id="saveBusinessSettings" class="primary-button" type="button">Save food settings</button>
+                  <p class="product-description">Online ordering also requires <code>FOOD_ORDERING_ENABLED=true</code> in the server environment. Stripe-paid orders are emailed to the owner; delivery is ASAP during posted hours. Marketplace platforms are not connected.</p>
+                </div>
+                <div class="admin-list-panel">
+                  <h4>Private Shop checkout &amp; shipping</h4>
+                  <p class="product-description">Retail checkout remains closed until the shop explicitly accepts orders, a shipping fee is configured, Stripe is set up, and the required tax rates are entered. A zero fee means free shipping only if that is the intended policy.</p>
+                  <div class="field-group publish-field">
+                    <label><input id="acceptingRetailOrders" type="checkbox" /> Accept Private Shop orders</label>
+                  </div>
+                  <div class="field-group">
+                    <label for="retailShippingFee">Flat shipping fee per order (CAD)</label>
+                    <input id="retailShippingFee" type="number" min="0" max="1000" step="0.01" placeholder="Required before checkout" />
+                  </div>
+                  <button id="saveRetailSettings" class="primary-button" type="button">Save Private Shop settings</button>
                 </div>
                 <div class="admin-list-panel">
                   <h4>Payment methods</h4>
-                  <p class="product-description">Customers always remain pending until you approve the order. Enter one manual payment method per line as <code>Name | instructions</code>. Enter one tax jurisdiction per line as <code>CA-ON | 0.13</code>. Orders are blocked for regions without an explicitly configured tax rate. Shipping is arranged after review and is not included in the checkout total.</p>
+                  <p class="product-description">Stripe payment is required for customer checkout. Enter one manual payment method per line as <code>Name | instructions</code> for legacy or admin-assisted orders. Enter one tax jurisdiction per line as <code>CA-ON | 0.13</code>. Delivery charges and tax are calculated and paid at checkout.</p>
                   <div class="field-group">
                     <label for="manualPaymentMethods">Manual payment methods</label>
                     <textarea id="manualPaymentMethods" rows="6" maxlength="8000" placeholder="Bank transfer | Send payment to ..."></textarea>
@@ -563,7 +935,14 @@
 
     <footer class="site-footer">
       <a class="footer-brand" href="/" aria-label="PHLAPZ home">PHLAPZ<span>.</span></a>
-      <p>BIG CRAVINGS. ANYTIME.</p>
+      <p class="parent-footer-copy">PRIVATE SHOP · A WORLD OF POSSIBILITY.</p>
+      <p class="restaurant-footer-copy">BUILT DIFFERENT. MADE FRESH. · TORONTO, ON</p>
+      <a class="parent-footer-link" href="/private-shop">PHLAPZ Private Shop</a>
+      <a class="parent-footer-link" href="/services">PHLAPZ Services</a>
+      <a class="parent-footer-link" href="/Sandwiches">PHLAPZ Sandwich Shop</a>
+      <a class="restaurant-footer-link" href="/">PHLAPZ</a>
+      <a class="retail-footer-link" href="/">PHLAPZ</a>
+      <a class="services-footer-link" href="/">PHLAPZ</a>
       <a href="mailto:support@phlapz.com">Contact support</a>
       <small>&copy; <span id="currentYear"></span> Phlapz.com</small>
     </footer>

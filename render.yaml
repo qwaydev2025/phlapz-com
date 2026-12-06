@@ -3,7 +3,7 @@ services:
     name: phlapz-storefront
     runtime: node
     plan: starter
-    buildCommand: npm install
+    buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /api/health
     domains:
@@ -17,6 +17,14 @@ services:
         value: production
       - key: DATA_DIR
         value: /var/data
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_MIGRATION_URL
+        sync: false
+      - key: DATABASE_SSL
+        sync: false
+      - key: DATABASE_MIGRATION_SSL
+        sync: false
       - key: SESSION_SECRET
         generateValue: true
       - key: APP_URL
@@ -25,6 +33,8 @@ services:
         sync: false
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
+      - key: STRIPE_CHECKOUT_ENABLED
+        value: "false"
       - key: ADMIN_EMAIL
         sync: false
       - key: INITIAL_ADMIN_EMAIL

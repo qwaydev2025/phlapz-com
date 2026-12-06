@@ -1,13 +1,49 @@
+const currentPath = window.location.pathname.replace(/\/+$/, '').toLowerCase();
+const isRestaurantPage = currentPath === '/sandwiches' || currentPath === '/menu';
+const isRetailPage = currentPath === '/private-shop' || currentPath === '/shop'
+  || currentPath.startsWith('/private-shop/');
+const isServicesPage = currentPath === '/services';
+if (isRestaurantPage) {
+  document.body.classList.add('restaurant-page');
+  document.title = 'PHLAPZ Sandwich Shop | Built Different. Made Fresh.';
+  const canonicalLink = document.querySelector('link[rel="canonical"]');
+  if (canonicalLink) canonicalLink.href = `${window.location.origin}/Sandwiches`;
+  const descriptionMeta = document.querySelector('meta[name="description"]');
+  if (descriptionMeta) {
+    descriptionMeta.content = 'Visit PHLAPZ Sandwich Shop in Toronto. Discover our menu, pickup and delivery availability, and catering inquiries.';
+  }
+} else if (isRetailPage) {
+  document.body.classList.add('retail-page');
+  document.title = 'PHLAPZ Private Shop | Discover What’s Next';
+  const canonicalLink = document.querySelector('link[rel="canonical"]');
+  if (canonicalLink) canonicalLink.href = `${window.location.origin}/private-shop`;
+  const descriptionMeta = document.querySelector('meta[name="description"]');
+  if (descriptionMeta) descriptionMeta.content = 'Browse the PHLAPZ Private Shop collection. Product and shipping availability are confirmed before checkout.';
+} else if (isServicesPage) {
+  document.body.classList.add('services-page');
+  document.title = 'PHLAPZ Services | Property Care & Snow Removal Enquiries';
+  const canonicalLink = document.querySelector('link[rel="canonical"]');
+  if (canonicalLink) canonicalLink.href = `${window.location.origin}/services`;
+  const descriptionMeta = document.querySelector('meta[name="description"]');
+  if (descriptionMeta) descriptionMeta.content = 'Request a PHLAPZ Services property management or snow removal quote for a residential or commercial property.';
+} else {
+  document.body.classList.add('parent-page');
+}
+
 const state = {
   user: null,
   ceoAvailable: false,
   products: [],
   storefrontStatus: { orderingEnabled: false },
+  retailStatus: { orderingEnabled: false, shippingConfigured: false, shippingFee: null, paymentConfigured: false, taxConfigured: false },
   passwordResetToken: null,
   users: [],
   orders: [],
+  serviceRequests: [],
+  cateringRequests: [],
+  customerOrders: [],
   cart: [],
-  paymentOptions: { stripe: false, manualMethods: [] },
+  paymentOptions: { stripe: false, orderingEnabled: false, retailOrderingEnabled: false, manualMethods: [] },
   checkoutRequestId: sessionStorage.getItem('phlapz.checkoutRequestId') || '',
   mode: 'login',
   filter: 'All',
@@ -16,6 +52,7 @@ const state = {
   memberSearch: '',
   orderSearch: '',
   orderStatus: 'All',
+  orderDivision: 'all',
   editingProductId: null
 };
 const foodCategories = new Set([
@@ -25,12 +62,17 @@ const foodCategories = new Set([
   'Combos',
   'Drinks'
 ]);
+const sandwichCategories = new Set(['Signature Sandwiches', 'Loaded Sandwiches']);
 
 const authSection = document.querySelector('#authSection');
 const homeSection = document.querySelector('#homeSection');
 const storeSection = document.querySelector('#storeSection');
+const privateShopSection = document.querySelector('#privateShopSection');
+const servicesSection = document.querySelector('#servicesSection');
 const checkoutSection = document.querySelector('#checkoutSection');
 const adminSection = document.querySelector('#adminSection');
+const divisionAdminSection = document.querySelector('#divisionAdminSection');
+const divisionAdminContent = document.querySelector('#divisionAdminContent');
 const authForm = document.querySelector('#authForm');
 const authSubmit = document.querySelector('#authSubmit');
 const authMessage = document.querySelector('#authMessage');
@@ -51,8 +93,13 @@ const adminProductList = document.querySelector('#adminProductList');
 const adminUsersList = document.querySelector('#adminUsersList');
 const adminOrdersList = document.querySelector('#adminOrdersList');
 const adminLink = document.querySelector('#adminLink');
+const divisionAdminLink = document.querySelector('#divisionAdminLink');
 const cartButton = document.querySelector('#cartButton');
+const myOrdersButton = document.querySelector('#myOrdersButton');
+const customerOrdersSection = document.querySelector('#customerOrdersSection');
+const customerOrdersList = document.querySelector('#customerOrdersList');
 const adminGreetingName = document.querySelector('#adminGreetingName');
+const divisionAdminBack = document.querySelector('#divisionAdminBack');
 const refreshAdminData = document.querySelector('#refreshAdminData');
 const adminTabs = document.querySelectorAll('.admin-tab');
 const adminPanels = document.querySelectorAll('.admin-panel');
@@ -75,15 +122,30 @@ const storeHealthWidget = document.querySelector('#storeHealthWidget');
 const passwordResetRequestForm = document.querySelector('#passwordResetRequestForm');
 const passwordResetCompleteForm = document.querySelector('#passwordResetCompleteForm');
 const passwordResetMessage = document.querySelector('#passwordResetMessage');
+const serviceInquiryForm = document.querySelector('#serviceInquiryForm');
+const serviceInquiryResult = document.querySelector('#serviceInquiryResult');
+const serviceInquiriesList = document.querySelector('#adminServiceInquiriesList');
+const cateringInquiryForm = document.querySelector('#cateringRequestForm');
+const cateringInquiryResult = document.querySelector('#cateringResult');
+const cateringInquiriesList = document.querySelector('#adminCateringInquiriesList');
+const retailProductGrid = document.querySelector('#retailProductGrid');
+const retailCategoryFilter = document.querySelector('#retailCategoryFilter');
+const retailSearch = document.querySelector('#retailSearch');
+const retailSort = document.querySelector('#retailSort');
+const retailProductDetail = document.querySelector('#retailProductDetail');
+const retailDetailContent = document.querySelector('#retailDetailContent');
+const cartStorageKey = isRetailPage ? 'phlapz.retail.cart' : 'phlapz.restaurant.cart';
 
 let noticeTimer;
 let cartPersistenceWarningShown = false;
 
 try {
-  const savedCart = JSON.parse(localStorage.getItem('phlapz.cart') || '[]');
+  const savedCart = JSON.parse(localStorage.getItem(cartStorageKey)
+    || (!isRetailPage && isRestaurantPage ? localStorage.getItem('phlapz.cart') : null) || '[]');
   if (Array.isArray(savedCart)) {
     state.cart = savedCart.filter((item) => item && typeof item.id === 'string'
       && typeof item.name === 'string' && Number.isFinite(Number(item.price))
+      && (isRetailPage ? !foodCategories.has(item.category) : foodCategories.has(item.category))
       && Number.isInteger(item.quantity) && item.quantity > 0 && item.quantity <= 100);
   }
 } catch (error) {
@@ -92,7 +154,7 @@ try {
 
 function persistCart() {
   try {
-    localStorage.setItem('phlapz.cart', JSON.stringify(state.cart));
+    localStorage.setItem(cartStorageKey, JSON.stringify(state.cart));
   } catch (error) {
     console.warn('[Cart] Cart persistence failed:', error.message);
     if (!cartPersistenceWarningShown) {
@@ -148,7 +210,13 @@ function updateCartTotal() {
   const taxValue = document.querySelector('#taxValue');
   if (taxValue) taxValue.textContent = 'Calculated by region';
   const shippingValue = document.querySelector('#shippingValue');
-  if (shippingValue) shippingValue.textContent = 'Arranged after review';
+  const isDelivery = isRetailPage || document.querySelector('#checkoutFulfillmentMethod')?.value === 'delivery';
+  const deliveryFee = isRetailPage
+    ? Number(state.retailStatus?.shippingFee || 0)
+    : Number(state.storefrontStatus?.deliveryFeePerItem || 0);
+  const sandwichCount = state.cart.filter((item) => sandwichCategories.has(item.category))
+    .reduce((sum, item) => sum + item.quantity, 0);
+  if (shippingValue) shippingValue.textContent = formatCurrency(isDelivery ? sandwichCount * deliveryFee : 0);
   document.querySelector('#orderResult')?.classList.add('hidden');
 }
 
@@ -164,13 +232,66 @@ function renderCart() {
     return;
   }
 
+  function renderCustomerOrders() {
+    if (!state.customerOrders.length) {
+      customerOrdersList.innerHTML = '<p class="product-description">No orders are linked to this account yet.</p>';
+      return;
+    }
+    customerOrdersList.innerHTML = state.customerOrders.map((order) => `
+      <article class="customer-order-card">
+        <div>
+          <p class="eyebrow small">${order.division === 'restaurant' ? 'PHLAPZ SANDWICH SHOP' : 'PHLAPZ PRIVATE SHOP'}</p>
+          <h3>Order ${escapeHtml(order.id)}</h3>
+          <p>${escapeHtml(order.createdAt || '')}</p>
+          <p>${(order.items || []).map((item) => `${escapeHtml(item.name)} × ${Number(item.quantity)}`).join(', ')}</p>
+        </div>
+        <div class="customer-order-status">
+          <strong>${escapeHtml(order.orderStatus || 'PENDING_CONFIRMATION')}</strong>
+          <span>Payment: ${escapeHtml(order.paymentStatus || 'PENDING')}</span>
+          <span>Fulfillment: ${escapeHtml(order.fulfillmentStatus || 'NOT_STARTED')}</span>
+          <strong>${formatCurrency(order.amount)}</strong>
+        </div>
+      </article>
+    `).join('');
+  }
+
+  async function fetchMyOrders() {
+    if (!state.user) {
+      showAuth();
+      return;
+    }
+    const response = await fetch('/api/my-orders');
+    const result = await response.json();
+    if (!response.ok) {
+      showNotice(result.error || 'Unable to load your orders.', true);
+      return;
+    }
+    state.customerOrders = result;
+    renderCustomerOrders();
+  }
+
+  function showCustomerOrders() {
+    authSection.classList.add('hidden');
+    homeSection.classList.add('hidden');
+    storeSection.classList.add('hidden');
+    privateShopSection.classList.add('hidden');
+    servicesSection.classList.add('hidden');
+    checkoutSection.classList.add('hidden');
+    adminSection.classList.add('hidden');
+    divisionAdminSection.classList.add('hidden');
+    divisionAdminLink.classList.toggle('hidden', !Object.keys(getVisibleDivisionRoles()).length);
+    customerOrdersSection.classList.remove('hidden');
+    myOrdersButton.classList.remove('hidden');
+    logoutButton.classList.remove('hidden');
+  }
+
   cartItems.innerHTML = state.cart.map((item) => `
     <div class="cart-item">
       <div>
         <strong>${escapeHtml(item.name)}</strong>
         <div class="product-description">Qty: ${item.quantity}</div>
         ${(item.selectedCustomizations || []).length
-          ? `<div class="product-description">Add-ons: ${escapeHtml(item.selectedCustomizations.map((option) => option.name).join(', '))}</div>` : ''}
+          ? `<div class="product-description">Selected: ${escapeHtml(item.selectedCustomizations.map((option) => option.group ? `${option.group}: ${option.name}` : option.name).join(', '))}</div>` : ''}
       </div>
       <div class="cart-item-actions">
         <div class="quantity-controls">
@@ -223,8 +344,15 @@ function renderCart() {
 }
 
 function renderProducts() {
-  const search = document.querySelector('#menuSearch').value.trim().toLowerCase();
-  const publishedProducts = state.products.filter((product) => product.published !== false && foodCategories.has(product.category));
+  const search = (document.querySelector('#catalogSearch').value
+    || document.querySelector('#headerSearch').value).trim().toLowerCase();
+  const publishedProducts = state.products.filter((product) =>
+    product.published !== false && foodCategories.has(product.category));
+  const selectedCategory = categoryFilter.value;
+  const availableCategories = [...new Set(publishedProducts.map((product) => product.category))].sort();
+  categoryFilter.innerHTML = '<option value="All">All categories</option>' + availableCategories
+    .map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+  categoryFilter.value = availableCategories.includes(selectedCategory) ? selectedCategory : 'All';
   const filteredBySearch = publishedProducts.filter((product) =>
     !search || `${product.name} ${product.description || ''} ${product.category}`.toLowerCase().includes(search));
   const featuredProducts = filteredBySearch.filter((product) => product.featured);
@@ -238,12 +366,21 @@ function renderProducts() {
 
   if (!filtered.length) {
     productGrid.innerHTML = publishedProducts.length
-      ? `<div class="menu-empty-state"><span class="menu-empty-icon" aria-hidden="true">⌕</span><div><h4>No menu items found</h4><p>Try another search or choose a different category.</p></div></div>`
-      : `<div class="menu-empty-state"><span class="menu-empty-icon" aria-hidden="true">✦</span><div><h4>Good things are cooking.</h4><p>We’re getting the PHLAPZ kitchen menu ready. Check back soon for what’s fresh.</p></div></div>`;
+      ? `<div class="menu-empty-state"><span class="menu-empty-icon" aria-hidden="true">⌕</span><div><h4>No sandwiches found</h4><p>Try another search or choose a different category.</p></div></div>`
+      : `<div class="menu-empty-state"><span class="menu-empty-icon" aria-hidden="true">✦</span><div><h4>The menu is being prepared.</h4><p>Check back soon for sandwiches, sides, and drinks.</p></div></div>`;
     return;
   }
 
-  productGrid.innerHTML = renderProductCards(filtered);
+  productGrid.innerHTML = renderProductCards(filtered.filter((product) => !product.featured));
+
+  document.querySelectorAll('#productGrid .product-card, #featuredProductGrid .product-card').forEach((card) => {
+    const product = state.products.find((item) => item.id === card.querySelector('[data-product-id]')?.dataset.productId);
+    if (!product || !Array.isArray(product.customizations)) return;
+    card.querySelectorAll('[data-customization-product]').forEach((input) => {
+      input.addEventListener('change', () => updateCustomizationPreview(card, product));
+    });
+    updateCustomizationPreview(card, product);
+  });
 
   document.querySelectorAll('#productGrid .add-to-cart, #featuredProductGrid .add-to-cart').forEach((button) => {
     button.addEventListener('click', () => {
@@ -292,13 +429,27 @@ function renderProductCards(products) {
     const imageMarkup = image
       ? `<img class="product-thumb" src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" loading="lazy" />`
       : `<div class="product-image"><span>PHLAPZ</span></div>`;
-    const stock = Number(product.stock || 0);
-    const stockLabel = stock <= 5
-      ? `<span class="stock-pill low">${stock === 0 ? 'Out of stock' : `Only ${stock} left`}</span>`
-      : `<span class="stock-pill">${stock} in stock</span>`;
+    const parsedStock = product.stock === null || product.stock === undefined || product.stock === ''
+      ? null
+      : Number(product.stock);
+    const stock = Number.isFinite(parsedStock) ? parsedStock : null;
+    const stockLabel = stock === null
+      ? ''
+      : stock <= 5
+        ? `<span class="stock-pill low">${stock === 0 ? 'Out of stock' : `Only ${stock} left`}</span>`
+        : `<span class="stock-pill">${stock} in stock</span>`;
     const featuredLabel = product.featured
       ? '<span class="featured-badge">Featured</span>'
       : '';
+    const canOrder = foodCategories.has(product.category) && state.storefrontStatus.orderingEnabled;
+    const hasPrice = product.price !== null && product.price !== undefined && Number.isFinite(Number(product.price));
+    const buttonLabel = !canOrder
+      ? 'Ordering unavailable'
+      : stock === null
+        ? 'Availability not set'
+      : stock <= 0
+        ? 'Sold out'
+        : 'Add to cart';
 
     return `
       <article class="product-card${product.featured ? ' product-card-featured' : ''}">
@@ -306,7 +457,7 @@ function renderProductCards(products) {
         <div class="product-content">
           <div class="product-meta">
             <span>${escapeHtml(product.category)}</span>
-            <span class="product-price">${formatCurrency(product.price)}</span>
+            <span class="product-price">${hasPrice ? formatCurrency(product.price) : 'Price to be confirmed'}</span>
           </div>
           ${featuredLabel}
           <h4>${escapeHtml(product.name)}</h4>
@@ -318,15 +469,163 @@ function renderProductCards(products) {
           ${Number(product.preparationMinutes) > 0
             ? `<p class="food-details">About ${Number(product.preparationMinutes)} min preparation</p>` : ''}
           ${Array.isArray(product.customizations) && product.customizations.length
-            ? `<fieldset class="food-customizations"><legend>Add-ons</legend>${product.customizations.map((option) => `
-                <label><input type="checkbox" data-customization-product="${escapeHtml(product.id)}" data-customization-id="${escapeHtml(option.id)}" />
-                  ${escapeHtml(option.name)}${Number(option.price) > 0 ? ` (+${formatCurrency(option.price)})` : ''}</label>`).join('')}</fieldset>` : ''}
-          <div class="stock-row">${stockLabel}</div>
-          <button data-product-id="${escapeHtml(product.id)}" class="add-to-cart"${stock <= 0 || !state.storefrontStatus.orderingEnabled ? ' disabled' : ''}>${stock <= 0 ? 'Sold out' : state.storefrontStatus.orderingEnabled ? 'Add to cart' : 'Ordering soon'}</button>
+            ? [...new Set(product.customizations.map((option) => option.group || 'Extras'))].map((group) => `
+              <fieldset class="food-customizations"><legend>${escapeHtml(group)}</legend>${product.customizations
+                .filter((option) => (option.group || 'Extras') === group).map((option) => `
+                  <label><input type="${['bread', 'meat', 'cheese'].includes(group.toLowerCase()) ? 'radio' : 'checkbox'}"
+                    ${['bread', 'meat', 'cheese'].includes(group.toLowerCase()) ? `name="custom-${escapeHtml(product.id)}-${escapeHtml(group)}"` : ''}
+                    data-customization-product="${escapeHtml(product.id)}" data-customization-id="${escapeHtml(option.id)}" />
+                      ${escapeHtml(option.name)}${Number(option.price) > 0 ? ` (+${formatCurrency(option.price)})` : ''}</label>`).join('')}</fieldset>`).join('') : ''}
+          ${Array.isArray(product.customizations) && product.customizations.length
+            ? `<p class="customization-preview" data-customization-preview aria-live="polite"></p>` : ''}
+          ${stockLabel ? `<div class="stock-row">${stockLabel}</div>` : ''}
+          <button data-product-id="${escapeHtml(product.id)}" class="add-to-cart"${stock === null || stock <= 0 || !canOrder ? ' disabled' : ''}>${buttonLabel}</button>
         </div>
       </article>
     `;
   }).join('');
+}
+
+function updateCustomizationPreview(card, product) {
+  const preview = card.querySelector('[data-customization-preview]');
+  if (!preview) return;
+  const selected = Array.from(card.querySelectorAll('[data-customization-product]'))
+    .filter((input) => input.checked)
+    .map((input) => product.customizations.find((option) => option.id === input.dataset.customizationId))
+    .filter(Boolean);
+  const selections = selected.length
+    ? selected.map((option) => `${option.group || 'Extras'}: ${option.name}`).join(', ')
+    : 'No options selected';
+  const basePrice = product.price === null || product.price === undefined || product.price === ''
+    ? null : Number(product.price);
+  const total = basePrice === null || !Number.isFinite(basePrice)
+    ? 'Price to be confirmed'
+    : formatCurrency(basePrice + selected.reduce((sum, option) => sum + Number(option.price), 0));
+  preview.textContent = `Your selection: ${selections} · Item total: ${total}`;
+}
+
+function renderRetailProducts() {
+  const search = (retailSearch.value || document.querySelector('#headerSearch').value).trim().toLowerCase();
+  const publishedProducts = state.products.filter((product) =>
+    product.published !== false && !foodCategories.has(product.category));
+  const selectedCategory = retailCategoryFilter.value;
+  const categories = [...new Set(publishedProducts.map((product) => product.category))].sort();
+  retailCategoryFilter.innerHTML = '<option value="All">All categories</option>' + categories
+    .map((category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`).join('');
+  retailCategoryFilter.value = categories.includes(selectedCategory) ? selectedCategory : 'All';
+  const productId = new URLSearchParams(window.location.search).get('product');
+  const product = productId && publishedProducts.find((entry) => entry.id === productId);
+  retailProductDetail.classList.toggle('hidden', !productId);
+  retailProductGrid.classList.toggle('hidden', Boolean(productId));
+
+  if (productId) {
+    if (!product) {
+      retailDetailContent.innerHTML = '<div class="retail-detail-empty"><h2>Product unavailable</h2><p>This product is not currently published.</p></div>';
+      document.title = 'Product unavailable | PHLAPZ Private Shop';
+      return;
+    }
+    const image = typeof product.image === 'string' && (
+      /^https:\/\//i.test(product.image) || /^\/uploads\/[a-z0-9._-]+$/i.test(product.image)
+    ) ? product.image : '';
+    const stock = product.stock === null || product.stock === undefined ? null : Number(product.stock);
+    const canOrder = state.retailStatus.orderingEnabled && Number.isFinite(Number(product.price))
+      && stock !== null && stock > 0;
+    retailDetailContent.innerHTML = `
+      <div class="retail-detail-layout">
+        ${image ? `<img src="${escapeHtml(image)}" alt="${escapeHtml(product.name)}" />` : '<div class="retail-detail-placeholder">PHLAPZ</div>'}
+        <div class="retail-detail-copy">
+          <p class="eyebrow">${escapeHtml(product.category)}</p>
+          <h1>${escapeHtml(product.name)}</h1>
+          <p class="retail-detail-price">${formatCurrency(product.price)}</p>
+          <p>${escapeHtml(product.description || 'Product details will be updated by the shop.')}</p>
+          <p class="retail-detail-availability">${stock === null ? 'Availability to be confirmed' : stock > 0 ? `${stock} available` : 'Currently out of stock'}</p>
+          <button type="button" class="primary-button add-retail-detail"${canOrder ? '' : ' disabled'}>
+            ${canOrder ? 'Add to cart' : 'Checkout unavailable'}
+          </button>
+          <p class="retail-detail-shipping">${state.retailStatus.shippingConfigured
+            ? `Configured shipping: ${formatCurrency(state.retailStatus.shippingFee)} per order.`
+            : 'Shipping details and fees are not configured yet.'}</p>
+        </div>
+      </div>`;
+    document.title = `${product.name} | PHLAPZ Private Shop`;
+    retailDetailContent.querySelector('.add-retail-detail')?.addEventListener('click', () => {
+      addRetailProductToCart(product);
+    });
+    return;
+  }
+
+  document.title = 'PHLAPZ Private Shop | Discover What’s Next';
+  const filtered = publishedProducts.filter((entry) => {
+    const matchesSearch = !search
+      || `${entry.name} ${entry.description || ''} ${entry.category}`.toLowerCase().includes(search);
+    const matchesCategory = retailCategoryFilter.value === 'All'
+      || entry.category === retailCategoryFilter.value;
+    return matchesSearch && matchesCategory;
+  }).sort((first, second) => {
+    if (retailSort.value === 'default') return 0;
+    const firstPrice = first.price !== null && first.price !== ''
+      && Number.isFinite(Number(first.price)) ? Number(first.price) : Number.POSITIVE_INFINITY;
+    const secondPrice = second.price !== null && second.price !== ''
+      && Number.isFinite(Number(second.price)) ? Number(second.price) : Number.POSITIVE_INFINITY;
+    if (!Number.isFinite(firstPrice)) return Number.isFinite(secondPrice) ? 1 : 0;
+    if (!Number.isFinite(secondPrice)) return -1;
+    return retailSort.value === 'price-ascending'
+      ? firstPrice - secondPrice : secondPrice - firstPrice;
+  });
+  if (!filtered.length) {
+    retailProductGrid.innerHTML = `<div class="menu-empty-state"><h3>${publishedProducts.length ? 'No products found' : 'The collection is being prepared'}</h3><p>${publishedProducts.length ? 'Try another search or category.' : 'Published products will appear here when the shop confirms their details.'}</p></div>`;
+    return;
+  }
+  retailProductGrid.innerHTML = filtered.map((entry) => {
+    const image = typeof entry.image === 'string' && (
+      /^https:\/\//i.test(entry.image) || /^\/uploads\/[a-z0-9._-]+$/i.test(entry.image)
+    ) ? entry.image : '';
+    const stock = entry.stock === null || entry.stock === undefined ? null : Number(entry.stock);
+    const canOrder = state.retailStatus.orderingEnabled && Number.isFinite(Number(entry.price))
+      && stock !== null && stock > 0;
+    return `
+      <article class="product-card retail-product-card">
+        ${image ? `<img class="product-thumb" src="${escapeHtml(image)}" alt="${escapeHtml(entry.name)}" loading="lazy" />` : '<div class="product-image"><span>PHLAPZ</span></div>'}
+        <div class="product-content">
+          <div class="product-meta"><span>${escapeHtml(entry.category)}</span><strong class="product-price">${formatCurrency(entry.price)}</strong></div>
+          <h3><a href="/private-shop?product=${encodeURIComponent(entry.id)}">${escapeHtml(entry.name)}</a></h3>
+          <p class="product-description">${escapeHtml(entry.description || '')}</p>
+          <span class="retail-stock-label">${stock === null ? 'Availability to be confirmed' : stock > 0 ? `${stock} available` : 'Out of stock'}</span>
+          <a class="retail-detail-link" href="/private-shop?product=${encodeURIComponent(entry.id)}">View product details ↗</a>
+          <button type="button" class="add-to-cart" data-retail-product-id="${escapeHtml(entry.id)}"${canOrder ? '' : ' disabled'}>
+            ${canOrder ? 'Add to cart' : 'Checkout unavailable'}
+          </button>
+        </div>
+      </article>`;
+  }).join('');
+  retailProductGrid.querySelectorAll('[data-retail-product-id]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const selectedProduct = state.products.find((entry) => entry.id === button.dataset.retailProductId);
+      if (selectedProduct) addRetailProductToCart(selectedProduct);
+    });
+  });
+}
+
+function addRetailProductToCart(product) {
+  if (!state.retailStatus.orderingEnabled) {
+    showNotice('Private Shop checkout is not available until shipping and payment are configured.', true);
+    return;
+  }
+  const availableStock = Number(product.stock || 0);
+  const currentQuantity = state.cart.filter((item) => item.id === product.id)
+    .reduce((sum, item) => sum + item.quantity, 0);
+  if (currentQuantity >= availableStock) {
+    showNotice(`${product.name} only has ${availableStock} available.`, true);
+    return;
+  }
+  const existing = state.cart.find((item) => item.id === product.id);
+  if (existing) {
+    existing.quantity += 1;
+  } else {
+    state.cart.push({ ...product, price: Number(product.price), quantity: 1 });
+  }
+  resetCheckoutRequestId();
+  renderCart();
 }
 
 function syncProductPublishFields() {
@@ -347,7 +646,7 @@ function resetProductForm() {
 function populateProductForm(product) {
   state.editingProductId = product.id;
   document.querySelector('#productName').value = product.name || '';
-  document.querySelector('#productCategory').value = product.category || 'Electric Bikes';
+  document.querySelector('#productCategory').value = product.category || 'Signature Sandwiches';
   document.querySelector('#productPrice').value = product.price ?? '';
   document.querySelector('#productStock').value = product.stock ?? '';
   document.querySelector('#productPublished').checked = product.published !== false;
@@ -358,7 +657,7 @@ function populateProductForm(product) {
   document.querySelector('#productAllergens').value = Array.isArray(product.allergens) ? product.allergens.join('\n') : '';
   document.querySelector('#productPreparationMinutes').value = product.preparationMinutes || '';
   document.querySelector('#productCustomizations').value = Array.isArray(product.customizations)
-    ? product.customizations.map((option) => `${option.name} | ${Number(option.price).toFixed(2)}`).join('\n') : '';
+    ? product.customizations.map((option) => `${option.group || 'Extras'} | ${option.name} | ${Number(option.price).toFixed(2)}`).join('\n') : '';
   productSaveButton.textContent = 'Update product';
   cancelProductEditButton.classList.remove('hidden');
 }
@@ -369,7 +668,8 @@ function renderAdminProducts() {
     return;
   }
 
-  const filteredProducts = state.products.filter((product) => {
+  const filteredProducts = state.products.filter((product) => isRetailPage
+    ? !foodCategories.has(product.category) : foodCategories.has(product.category)).filter((product) => {
     const searchText = state.adminProductSearch.toLowerCase();
     const matchesSearch = !searchText || String(product.name).toLowerCase().includes(searchText) || product.description?.toLowerCase().includes(searchText) || String(product.category).toLowerCase().includes(searchText);
     const matchesCategory = state.adminProductCategory === 'All' || product.category === state.adminProductCategory;
@@ -447,6 +747,21 @@ function renderAdminUsers() {
           <option value="member" ${member.role === 'member' ? 'selected' : ''}>Member</option>
           <option value="admin" ${member.role === 'admin' ? 'selected' : ''}>Admin</option>
         </select>
+        <div class="division-role-controls">
+          ${[
+    ['retail', 'Private Shop'],
+    ['services', 'Services'],
+    ['restaurant', 'Sandwich Shop']
+  ].map(([division, label]) => `
+            <label>${label}
+              <select class="member-division-select" data-member-id="${escapeHtml(member.id)}" data-division="${division}">
+                <option value="" ${!member.divisionRoles?.[division] ? 'selected' : ''}>No access</option>
+                <option value="admin" ${member.divisionRoles?.[division] === 'admin' ? 'selected' : ''}>Division admin</option>
+                <option value="staff" ${member.divisionRoles?.[division] === 'staff' ? 'selected' : ''}>Staff</option>
+              </select>
+            </label>
+          `).join('')}
+        </div>
         <button class="danger-button" data-delete-member-id="${escapeHtml(member.id)}">Remove</button>
       </div>
     </div>
@@ -461,13 +776,35 @@ function renderAdminUsers() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role })
       });
-
       if (response.ok) {
         await fetchUsers();
         await fetchAdminSummary();
       } else {
         const result = await response.json();
         showNotice(result.error || 'Unable to update member access.', true);
+        await fetchUsers();
+      }
+    });
+  });
+
+  document.querySelectorAll('.member-division-select').forEach((select) => {
+    select.addEventListener('change', async (event) => {
+      const { memberId, division } = event.target.dataset;
+      const member = state.users.find((entry) => entry.id === memberId);
+      if (!member || !['retail', 'services', 'restaurant'].includes(division)) return;
+      const divisionRoles = { ...(member.divisionRoles || {}) };
+      if (event.target.value) divisionRoles[division] = event.target.value;
+      else delete divisionRoles[division];
+      const response = await fetch(`/api/admin/users/${memberId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ divisionRoles })
+      });
+      if (response.ok) {
+        await fetchUsers();
+      } else {
+        const result = await response.json();
+        showNotice(result.error || 'Unable to update division access.', true);
         await fetchUsers();
       }
     });
@@ -490,6 +827,171 @@ function renderAdminUsers() {
   });
 }
 
+function getVisibleDivisionRoles() {
+  if (state.user?.role === 'admin') {
+    return { retail: 'admin', services: 'admin', restaurant: 'admin' };
+  }
+  return Object.fromEntries(Object.entries(state.user?.divisionRoles || {})
+    .filter(([division, role]) => ['retail', 'services', 'restaurant'].includes(division)
+      && ['admin', 'staff'].includes(role)));
+}
+
+async function loadDivisionDashboard() {
+  const visibleRoles = getVisibleDivisionRoles();
+  if (!state.user || !Object.keys(visibleRoles).length) {
+    showAuth();
+    return;
+  }
+
+  authSection.classList.add('hidden');
+  homeSection.classList.add('hidden');
+  storeSection.classList.add('hidden');
+  privateShopSection.classList.add('hidden');
+  servicesSection.classList.add('hidden');
+  checkoutSection.classList.add('hidden');
+  customerOrdersSection.classList.add('hidden');
+  adminSection.classList.add('hidden');
+  divisionAdminSection.classList.remove('hidden');
+  divisionAdminLink.classList.add('hidden');
+  divisionAdminContent.innerHTML = '<p class="product-description">Loading division data…</p>';
+
+  const divisions = [
+    { key: 'retail', route: 'private-shop', label: 'PHLAPZ Private Shop' },
+    { key: 'services', route: 'services', label: 'PHLAPZ Services' },
+    { key: 'restaurant', route: 'sandwich-shop', label: 'PHLAPZ Sandwich Shop' }
+  ].filter((division) => visibleRoles[division.key]);
+
+  try {
+    const panels = await Promise.all(divisions.map(async (division) => {
+      const resources = ['products', 'orders', 'enquiries'];
+      const responses = await Promise.all(resources.map((resource) =>
+        fetch(`/api/division-admin/${division.route}/${resource}`)));
+      const results = await Promise.all(responses.map(async (response) => {
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || `Unable to load ${division.label}.`);
+        return data;
+      }));
+      return {
+        ...division,
+        role: visibleRoles[division.key],
+        products: results[0],
+        orders: results[1],
+        enquiries: results[2]
+      };
+    }));
+
+    divisionAdminContent.innerHTML = panels.map((panel) => `
+      <section class="division-admin-panel">
+        <p class="eyebrow small">${panel.role === 'admin' ? 'DIVISION ADMIN' : 'DIVISION STAFF'}</p>
+        <h3>${panel.label}</h3>
+        <h4>Products and menu</h4>
+        ${panel.products.length ? `<ul class="division-admin-list">${panel.products.map((product) => `
+          <li>
+            <strong>${escapeHtml(product.name)}</strong>
+            <span>${escapeHtml(product.category)} · ${product.published === false ? 'Unpublished' : 'Published'} · ${product.price == null ? 'Price not set' : `CAD $${Number(product.price).toFixed(2)}`} · ${product.stock == null ? 'Stock not set' : `${Number(product.stock)} in stock`}</span>
+            ${panel.role === 'admin' ? `<form class="division-product-form" data-update-product="${escapeHtml(product.id)}" data-division="${panel.route}">
+              <label>Price (CAD)<input type="number" min="0" max="1000000" step="0.01" data-product-price value="${product.price == null ? '' : escapeHtml(product.price)}"></label>
+              <label>Stock<input type="number" min="0" step="1" data-product-stock value="${product.stock == null ? '' : escapeHtml(product.stock)}"></label>
+              <label class="division-published-control"><input type="checkbox" data-product-published ${product.published === false ? '' : 'checked'}> Published</label>
+              <button class="secondary-button" type="submit">Save product</button>
+            </form>` : ''}
+          </li>
+        `).join('')}</ul>` : '<p class="product-description">No products in this division.</p>'}
+        <h4>Orders</h4>
+        ${panel.orders.length ? `<ul class="division-admin-list">${panel.orders.map((order) => {
+    const nextStatuses = order.fulfillmentStatus === 'NOT_STARTED' ? ['PROCESSING']
+      : order.fulfillmentStatus === 'PROCESSING' ? ['SHIPPED', 'COMPLETED']
+        : order.fulfillmentStatus === 'SHIPPED' ? ['COMPLETED'] : [];
+    return `
+            <li>
+              <strong>${escapeHtml(order.customerName || 'Customer')} · ${escapeHtml(order.id)}</strong>
+              <span>${escapeHtml(order.customerEmail || '')} · ${escapeHtml(order.fulfillmentStatus || 'NOT_STARTED')}</span>
+              ${nextStatuses.length ? `<div class="division-admin-action">
+                <select data-order-status data-record-id="${escapeHtml(order.id)}">
+                  ${nextStatuses.map((status) => `<option value="${status}">${status}</option>`).join('')}
+                </select>
+                <button class="secondary-button" type="button" data-update-order="${escapeHtml(order.id)}" data-division="${panel.route}">Update</button>
+              </div>` : ''}
+            </li>`;
+  }).join('')}</ul>` : '<p class="product-description">No orders in this division.</p>'}
+        <h4>Enquiries</h4>
+        ${panel.enquiries.length ? `<ul class="division-admin-list">${panel.enquiries.map((enquiry) => `
+          <li>
+            <strong>${escapeHtml(enquiry.name || 'Customer')} · ${escapeHtml(enquiry.id)}</strong>
+            <span>${escapeHtml(enquiry.email || '')} · ${escapeHtml(enquiry.city || '')} · ${escapeHtml(enquiry.status || 'NEW')}</span>
+            <p>${escapeHtml(enquiry.details || '')}</p>
+            ${enquiry.status !== 'CLOSED' ? `<div class="division-admin-action">
+              <select data-enquiry-status data-record-id="${escapeHtml(enquiry.id)}">
+                ${['IN_REVIEW', 'CONTACTED', 'CLOSED'].map((status) => `<option value="${status}">${status}</option>`).join('')}
+              </select>
+              <button class="secondary-button" type="button" data-update-enquiry="${escapeHtml(enquiry.id)}" data-division="${panel.route}">Update</button>
+            </div>` : ''}
+          </li>
+        `).join('')}</ul>` : '<p class="product-description">No enquiries in this division.</p>'}
+      </section>
+    `).join('');
+  } catch (error) {
+    divisionAdminContent.innerHTML = `<p class="error-message">${escapeHtml(error.message || 'Division data could not be loaded.')}</p>`;
+  }
+}
+
+divisionAdminContent.addEventListener('click', async (event) => {
+  const orderButton = event.target.closest('[data-update-order]');
+  const enquiryButton = event.target.closest('[data-update-enquiry]');
+  const button = orderButton || enquiryButton;
+  if (!button) return;
+  const isOrder = Boolean(orderButton);
+  const id = isOrder ? button.dataset.updateOrder : button.dataset.updateEnquiry;
+  const selector = isOrder ? '[data-order-status]' : '[data-enquiry-status]';
+  const statusControl = [...divisionAdminContent.querySelectorAll(selector)]
+    .find((element) => element.dataset.recordId === id);
+  const route = isOrder
+    ? `/api/division-admin/${button.dataset.division}/orders/${encodeURIComponent(id)}/fulfillment`
+    : `/api/division-admin/${button.dataset.division}/enquiries/${encodeURIComponent(id)}`;
+  button.disabled = true;
+  try {
+    const response = await fetch(route, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: statusControl?.value })
+    });
+
+    divisionAdminContent.addEventListener('submit', async (event) => {
+      const form = event.target.closest('[data-update-product]');
+      if (!form) return;
+      event.preventDefault();
+      const button = form.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        const response = await fetch(`/api/division-admin/${form.dataset.division}/products/${encodeURIComponent(form.dataset.updateProduct)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            price: form.querySelector('[data-product-price]').value === ''
+              ? null : Number(form.querySelector('[data-product-price]').value),
+            stock: form.querySelector('[data-product-stock]').value === ''
+              ? null : Number(form.querySelector('[data-product-stock]').value),
+            published: form.querySelector('[data-product-published]').checked
+          })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to update product.');
+        await loadDivisionDashboard();
+        showNotice('Division product updated.');
+      } catch (error) {
+        showNotice(error.message || 'Unable to update product.', true);
+        button.disabled = false;
+      }
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Unable to update division data.');
+    await loadDivisionDashboard();
+  } catch (error) {
+    showNotice(error.message || 'Unable to update division data.', true);
+    button.disabled = false;
+  }
+});
+
 function renderAdminOrders() {
   if (!state.user || state.user.role !== 'admin') {
     adminOrdersList.innerHTML = '';
@@ -506,7 +1008,9 @@ function renderAdminOrders() {
         ? String(order.paymentStatus || '').toUpperCase() === state.orderStatus.slice(8)
         : String(order.orderStatus || order.status || '').toUpperCase() === state.orderStatus
           || String(order.fulfillmentStatus || '').toUpperCase() === state.orderStatus);
-    return matchesSearch && matchesStatus;
+    const division = order.division || (order.salesChannel === 'website' ? 'restaurant' : 'retail');
+    const matchesDivision = state.orderDivision === 'all' || division === state.orderDivision;
+    return matchesSearch && matchesStatus && matchesDivision;
   });
 
   if (!filteredOrders.length) {
@@ -523,7 +1027,7 @@ function renderAdminOrders() {
     const itemSummary = (order.items || []).map((item) =>
       `${escapeHtml(item.name)} × ${Number(item.quantity)}`).join(', ');
     const address = order.address
-      ? [order.address.street, order.address.city, order.address.province, order.address.postalCode, order.address.country].filter(Boolean).join(', ')
+      ? [order.address.street, order.address.unit, order.address.city, order.address.province, order.address.postalCode, order.address.country].filter(Boolean).join(', ')
       : 'Not provided';
     const history = (order.history || []).map((entry) =>
       `<li><strong>${escapeHtml(entry.action)}</strong> · ${escapeHtml(entry.at)} · ${escapeHtml(entry.actor)}${entry.details ? ` — ${escapeHtml(entry.details)}` : ''}</li>`).join('');
@@ -556,7 +1060,7 @@ function renderAdminOrders() {
         <details class="admin-order-details">
           <summary>Order details, history, and notes</summary>
           <p><strong>Phone:</strong> ${escapeHtml(order.phone || 'Not provided')}</p>
-          <p><strong>Fulfillment:</strong> ${escapeHtml(order.fulfillmentMethod || 'delivery')}${order.pickupTime ? ` · Requested pickup ${escapeHtml(order.pickupTime)}` : ''}</p>
+          <p><strong>Fulfillment:</strong> ${escapeHtml(order.fulfillmentMethod || 'delivery')}${order.pickupTime ? ` · Requested pickup ${escapeHtml(order.pickupTime)}` : ''}${order.deliveryTime ? ` · Delivery ${escapeHtml(order.deliveryTime)}` : ''}</p>
           <p><strong>Address:</strong> ${escapeHtml(address)}</p>
           ${order.customerNotes ? `<p><strong>Customer notes:</strong> ${escapeHtml(order.customerNotes)}</p>` : ''}
           <ul>${items}</ul>
@@ -659,6 +1163,8 @@ function setAdminView(view) {
       view === 'products' ? 'adminProductsPanel' :
       view === 'members' ? 'adminMembersPanel' :
       view === 'orders' ? 'adminOrdersPanel' :
+      view === 'catering' ? 'adminCateringPanel' :
+      view === 'services' ? 'adminServicesPanel' :
       view === 'ceo' ? 'adminCeoPanel' :
       'adminSettingsPanel'
     );
@@ -670,6 +1176,13 @@ function setAdminView(view) {
     fetchStoreHealth();
     loadPaymentSettings();
     loadBusinessSettings();
+    loadRetailSettings();
+  }
+  if (view === 'services') {
+    fetchServiceInquiries();
+  }
+  if (view === 'catering') {
+    fetchCateringInquiries();
   }
 }
 
@@ -794,7 +1307,8 @@ async function fetchStoreHealth() {
 }
 
 async function fetchProducts() {
-  const response = await fetch(state.user ? '/api/products' : '/api/menu');
+  const endpoint = state.user ? '/api/products' : isRestaurantPage ? '/api/menu' : '/api/shop';
+  const response = await fetch(endpoint);
   if (!response.ok) {
     productGrid.innerHTML = '<p class="product-description">Products could not be loaded. Please try again.</p>';
     featuredProductGrid.innerHTML = '';
@@ -803,11 +1317,53 @@ async function fetchProducts() {
   }
 
   state.products = await response.json();
-  if (!state.user) {
-    state.products = state.products.filter((product) => foodCategories.has(product.category));
-  }
-  renderProducts();
+  state.products = state.products.filter((product) => isRestaurantPage
+    ? foodCategories.has(product.category) : !foodCategories.has(product.category));
+  if (isRetailPage) renderRetailProducts();
+  else renderProducts();
   renderAdminProducts();
+}
+
+async function loadRetailStatus() {
+  const response = await fetch('/api/retail-status');
+  if (!response.ok) {
+    showNotice('Private Shop availability could not be loaded.', true);
+    return;
+  }
+  state.retailStatus = await response.json();
+  document.querySelector('#retailAvailability').textContent = state.retailStatus.orderingEnabled
+    ? `Checkout available · ${formatCurrency(state.retailStatus.shippingFee)} shipping per order`
+    : 'Checkout is not available until shipping, payment, tax, and order acceptance are configured.';
+  if (isRetailPage) {
+    const fulfillmentSelect = document.querySelector('#checkoutFulfillmentMethod');
+    fulfillmentSelect.innerHTML = '<option value="delivery">Shipping</option>';
+    fulfillmentSelect.value = 'delivery';
+    document.querySelector('#deliveryTerms').textContent = state.retailStatus.shippingConfigured
+      ? `Flat shipping fee: ${formatCurrency(state.retailStatus.shippingFee)} per order.`
+      : 'Shipping, taxes, and payment must be configured before checkout is available.';
+    document.querySelector('#deliveryFeeLabel').textContent = 'Shipping';
+    document.querySelector('#checkoutFieldsHeading').textContent = 'Shipping details';
+    updateCheckoutFulfillmentFields();
+    renderRetailProducts();
+    renderCart();
+  }
+}
+
+function updateCheckoutFulfillmentFields() {
+  const fulfillmentMethod = document.querySelector('#checkoutFulfillmentMethod').value;
+  const isDelivery = isRetailPage || fulfillmentMethod === 'delivery';
+  const hasAddress = isRetailPage || isDelivery;
+  document.querySelector('#deliveryAddressFields').classList.toggle('hidden', !isDelivery);
+  document.querySelector('#pickupTimeField').classList.toggle('hidden', isDelivery || isRetailPage);
+  document.querySelector('#checkoutStreet').required = hasAddress;
+  document.querySelector('#checkoutCity').required = hasAddress;
+  document.querySelector('#checkoutPostalCode').required = hasAddress;
+  document.querySelector('#checkoutProvince').required = hasAddress;
+  document.querySelector('#checkoutCountry').required = hasAddress;
+  document.querySelector('#checkoutPhone').required = isDelivery && !isRetailPage;
+  document.querySelector('#checkoutPickupTime').required = !isDelivery;
+  document.querySelector('#deliveryFeeLabel').textContent = isRetailPage
+    ? 'Shipping' : isDelivery ? 'Delivery fee' : 'Pickup';
 }
 
 async function loadStorefrontStatus() {
@@ -818,22 +1374,163 @@ async function loadStorefrontStatus() {
   }
   state.storefrontStatus = await response.json();
   document.querySelector('#storefrontAvailability').textContent = state.storefrontStatus.temporarilyClosed
-    ? 'Kitchen temporarily closed'
+    ? 'Online ordering temporarily paused'
     : state.storefrontStatus.orderingEnabled
-      ? 'Pickup scheduling available'
-      : 'Website open · Pickup ordering unavailable';
+      ? 'Pickup and delivery ordering is open'
+      : 'Online ordering is not available yet';
+  document.querySelector('#restaurantOrderDetails').textContent = state.storefrontStatus.orderingEnabled
+    ? 'Choose an available pickup or delivery option at checkout.'
+    : 'Pickup and delivery details will be shared once ordering is enabled.';
   const weekdays = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
   const hoursText = weekdays.map((day) => {
     const interval = state.storefrontStatus.hours?.[day];
     return interval ? `${day[0].toUpperCase()}${day.slice(1)} ${interval.open}–${interval.close}` : '';
   }).filter(Boolean);
   document.querySelector('#kitchenHours').textContent = hoursText.length
-    ? `Pickup hours (${state.storefrontStatus.timezone}): ${hoursText.join(' · ')}`
-    : 'Kitchen hours have not been published yet.';
+    ? `Toronto hours: ${hoursText.join(' · ')}`
+    : 'Opening hours to be confirmed';
+  const fulfillmentSelect = document.querySelector('#checkoutFulfillmentMethod');
+  const fulfillmentOptions = state.storefrontStatus.orderingEnabled ? [
+    ...(state.storefrontStatus.deliveryEnabled ? [{ id: 'delivery', name: 'Delivery (ASAP)' }] : []),
+    ...(state.storefrontStatus.pickupEnabled ? [{ id: 'pickup', name: 'Pickup' }] : [])
+  ] : [];
+  fulfillmentSelect.innerHTML = fulfillmentOptions.map((option) =>
+    `<option value="${option.id}">${escapeHtml(option.name)}</option>`).join('');
+  fulfillmentSelect.value = fulfillmentOptions.some((option) => option.id === 'delivery')
+    ? 'delivery' : fulfillmentOptions[0]?.id || '';
+  const deliveryAreas = state.storefrontStatus.orderingEnabled && state.storefrontStatus.deliveryEnabled
+    && Array.isArray(state.storefrontStatus.deliveryAreas) ? state.storefrontStatus.deliveryAreas : [];
+  document.querySelector('#checkoutCity').placeholder = deliveryAreas.length
+    ? `Available in: ${deliveryAreas.join(', ')}`
+    : 'City';
+  document.querySelector('#deliveryTerms').textContent = state.storefrontStatus.orderingEnabled
+    && state.storefrontStatus.deliveryEnabled && deliveryAreas.length
+    ? `Delivery available in ${deliveryAreas.join(' and ')}. ${formatCurrency(state.storefrontStatus.deliveryFeePerItem)} delivery per sandwich. Orders are delivered ASAP during posted kitchen hours.`
+    : 'Pickup and delivery options will be posted once online ordering is enabled.';
+  updateCheckoutFulfillmentFields();
   const earliestPickup = new Date(Date.now() + Number(state.storefrontStatus.minimumLeadMinutes || 0) * 60_000);
   const timezoneOffset = earliestPickup.getTimezoneOffset() * 60_000;
   document.querySelector('#checkoutPickupTime').min = new Date(earliestPickup.getTime() - timezoneOffset)
     .toISOString().slice(0, 16);
+  updateCartTotal();
+}
+
+function renderAdminServiceInquiries() {
+  if (!state.user || state.user.role !== 'admin') {
+    serviceInquiriesList.innerHTML = '';
+    return;
+  }
+  if (!state.serviceRequests.length) {
+    serviceInquiriesList.innerHTML = '<p class="product-description">No service enquiries have been received.</p>';
+    return;
+  }
+  serviceInquiriesList.innerHTML = state.serviceRequests.map((request) => `
+    <article class="admin-order-card">
+      <div class="admin-order-heading">
+        <div>
+          <strong>${escapeHtml(request.name)}</strong>
+          <div class="product-description">${escapeHtml(request.customerType)} · ${escapeHtml(request.serviceType)} · ${escapeHtml(request.createdAt)}</div>
+          <div class="product-description">${escapeHtml(request.email)}${request.phone ? ` · ${escapeHtml(request.phone)}` : ''}</div>
+          <div class="product-description">${escapeHtml(request.city)}${request.postalCode ? `, ${escapeHtml(request.postalCode)}` : ''}</div>
+        </div>
+        <label>Enquiry status
+          <select data-service-status-id="${escapeHtml(request.id)}">
+            ${['NEW', 'IN_REVIEW', 'CONTACTED', 'CLOSED'].map((status) =>
+              `<option value="${status}" ${request.status === status ? 'selected' : ''}>${status.replace('_', ' ')}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <p>${escapeHtml(request.details)}</p>
+    </article>
+  `).join('');
+  serviceInquiriesList.querySelectorAll('[data-service-status-id]').forEach((select) => {
+    select.addEventListener('change', async () => {
+      const response = await fetch(`/api/admin/services/quote-requests/${encodeURIComponent(select.dataset.serviceStatusId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: select.value })
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        showNotice(result.error || 'Unable to update service enquiry.', true);
+        await fetchServiceInquiries();
+        return;
+      }
+      showNotice('Service enquiry status updated.');
+      await fetchServiceInquiries();
+    });
+  });
+}
+
+function renderAdminCateringInquiries() {
+  if (!state.user || state.user.role !== 'admin') {
+    cateringInquiriesList.innerHTML = '';
+    return;
+  }
+  if (!state.cateringRequests.length) {
+    cateringInquiriesList.innerHTML = '<p class="product-description">No catering enquiries have been received.</p>';
+    return;
+  }
+  cateringInquiriesList.innerHTML = state.cateringRequests.map((request) => `
+    <article class="admin-order-card">
+      <div class="admin-order-heading">
+        <div>
+          <strong>${escapeHtml(request.name)}${request.organization ? ` · ${escapeHtml(request.organization)}` : ''}</strong>
+          <div class="product-description">${escapeHtml(request.email)}${request.phone ? ` · ${escapeHtml(request.phone)}` : ''}</div>
+          <div class="product-description">${Number(request.quantity)} sandwiches · ${escapeHtml(request.city)}${request.requestedDate ? ` · Requested ${escapeHtml(request.requestedDate)}` : ''}</div>
+          <div class="product-description">${request.packagePreference ? `Package preference: ${escapeHtml(request.packagePreference)}` : 'No package preference given'}</div>
+        </div>
+        <label>Enquiry status
+          <select data-catering-status-id="${escapeHtml(request.id)}">
+            ${['NEW', 'IN_REVIEW', 'CONTACTED', 'CLOSED'].map((status) =>
+              `<option value="${status}" ${request.status === status ? 'selected' : ''}>${status.replace('_', ' ')}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <p>${escapeHtml(request.details)}</p>
+    </article>
+  `).join('');
+  cateringInquiriesList.querySelectorAll('[data-catering-status-id]').forEach((select) => {
+    select.addEventListener('change', async () => {
+      const response = await fetch(`/api/admin/sandwiches/catering-requests/${encodeURIComponent(select.dataset.cateringStatusId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: select.value })
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        showNotice(result.error || 'Unable to update catering enquiry.', true);
+        await fetchCateringInquiries();
+        return;
+      }
+      showNotice('Catering enquiry status updated.');
+      await fetchCateringInquiries();
+    });
+  });
+}
+
+async function fetchServiceInquiries() {
+  if (!state.user || state.user.role !== 'admin') return;
+  const response = await fetch('/api/admin/services/quote-requests');
+  const result = await response.json();
+  if (!response.ok) {
+    showNotice(result.error || 'Unable to load service enquiries.', true);
+    return;
+  }
+  state.serviceRequests = result;
+  renderAdminServiceInquiries();
+}
+
+async function fetchCateringInquiries() {
+  if (!state.user || state.user.role !== 'admin') return;
+  const response = await fetch('/api/admin/sandwiches/catering-requests');
+  const result = await response.json();
+  if (!response.ok) {
+    showNotice(result.error || 'Unable to load catering enquiries.', true);
+    return;
+  }
+  state.cateringRequests = result;
+  renderAdminCateringInquiries();
 }
 
 async function fetchUsers() {
@@ -903,9 +1600,41 @@ async function loadBusinessSettings() {
   document.querySelector('#acceptingOrders').checked = settings.acceptingOrders === true;
   document.querySelector('#temporarilyClosed').checked = settings.temporarilyClosed === true;
   document.querySelector('#pickupEnabled').checked = settings.pickupEnabled === true;
+  document.querySelector('#deliveryEnabled').checked = settings.deliveryEnabled === true;
+  document.querySelector('#deliveryAreas').value = (settings.deliveryAreas || []).join('\n');
+  document.querySelector('#deliveryFeePerItem').value = String(settings.deliveryFeePerItem ?? '');
   document.querySelector('#minimumLeadMinutes').value = String(settings.minimumLeadMinutes ?? 30);
   document.querySelector('#pickupHours').value = Object.entries(settings.hours || {})
     .map(([day, hours]) => `${day[0].toUpperCase()}${day.slice(1)} | ${hours.open} | ${hours.close}`).join('\n');
+}
+
+async function loadRetailSettings() {
+  const response = await fetch('/api/admin/retail-settings');
+  const settings = await response.json();
+  if (!response.ok) {
+    showNotice(settings.error || 'Unable to load Private Shop settings.', true);
+    return;
+  }
+  document.querySelector('#acceptingRetailOrders').checked = settings.acceptingOrders === true;
+  document.querySelector('#retailShippingFee').value = settings.shippingFee ?? '';
+}
+
+async function saveRetailSettings() {
+  const response = await fetch('/api/admin/retail-settings', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      acceptingOrders: document.querySelector('#acceptingRetailOrders').checked,
+      shippingFee: document.querySelector('#retailShippingFee').value
+    })
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    showNotice(result.error || 'Unable to save Private Shop settings.', true);
+    return;
+  }
+  await loadRetailStatus();
+  showNotice('Private Shop settings saved.');
 }
 
 async function saveBusinessSettings() {
@@ -928,6 +1657,10 @@ async function saveBusinessSettings() {
       acceptingOrders: document.querySelector('#acceptingOrders').checked,
       temporarilyClosed: document.querySelector('#temporarilyClosed').checked,
       pickupEnabled: document.querySelector('#pickupEnabled').checked,
+      deliveryEnabled: document.querySelector('#deliveryEnabled').checked,
+      deliveryAreas: document.querySelector('#deliveryAreas').value.split(/\r?\n/).map((area) => area.trim()).filter(Boolean),
+      deliveryFeePerItem: document.querySelector('#deliveryFeePerItem').value.trim() === ''
+        ? null : Number(document.querySelector('#deliveryFeePerItem').value),
       minimumLeadMinutes: Number(document.querySelector('#minimumLeadMinutes').value),
       hours
     })
@@ -939,7 +1672,7 @@ async function saveBusinessSettings() {
   }
   await loadStorefrontStatus();
   await fetchProducts();
-  showNotice('Pickup settings saved.');
+  showNotice('Food ordering settings saved.');
 }
 
 async function loadPaymentOptions() {
@@ -951,20 +1684,23 @@ async function loadPaymentOptions() {
     const options = await response.json();
     if (!response.ok) throw new Error(options.error || 'Unable to load payment methods.');
     state.paymentOptions = options;
-    state.storefrontStatus.orderingEnabled = options.orderingEnabled === true;
-    const methods = [
-      ...(options.stripe ? [{ id: 'stripe', name: 'Pay online with Stripe' }] : []),
-      ...(options.manualMethods || [])
-    ];
+    const orderingEnabled = isRetailPage
+      ? options.retailOrderingEnabled === true
+      : options.orderingEnabled === true;
+    const methods = options.stripe ? [{ id: 'stripe', name: 'Pay securely with Stripe' }] : [];
     methodSelect.innerHTML = methods.length
       ? methods.map((method) => `<option value="${escapeHtml(method.id)}">${escapeHtml(method.name)}</option>`).join('')
-      : '<option value="">No payment methods are currently available</option>';
-    document.querySelector('#checkoutButton').disabled = methods.length === 0 || !options.orderingEnabled;
-    preview.textContent = !options.orderingEnabled
-      ? 'Online food ordering is not open yet. Browse the menu and check back soon.'
+      : '<option value="">Online card payments unavailable</option>';
+    document.querySelector('#checkoutButton').disabled = !options.stripe || !orderingEnabled;
+    document.querySelector('#checkoutButton').textContent = orderingEnabled && options.stripe
+      ? 'Pay securely with Stripe' : 'Online ordering unavailable';
+    preview.textContent = !orderingEnabled
+      ? isRetailPage
+        ? 'Private Shop checkout is not enabled. Shipping, Stripe, tax rates, and order acceptance must be configured.'
+        : 'Online ordering is not open yet. Check the menu and come back soon.'
       : methods.length
-      ? 'Pickup only. Your requested pickup time is confirmed by the kitchen after review.'
-      : 'The store has not configured a payment method yet.';
+      ? 'Pay securely online with Stripe. Your order is confirmed after payment.'
+      : 'Secure card payments are not configured yet.';
   } catch (error) {
     methodSelect.innerHTML = '<option value="">Payment methods unavailable</option>';
     document.querySelector('#checkoutButton').disabled = true;
@@ -998,6 +1734,7 @@ async function savePaymentSettings() {
     showNotice(result.error || 'Unable to save payment settings.', true);
     return;
   }
+  await loadRetailStatus();
   showNotice('Payment and tax settings saved.');
 }
 
@@ -1005,38 +1742,96 @@ function showHome() {
   authSection.classList.add('hidden');
   homeSection.classList.remove('hidden');
   storeSection.classList.add('hidden');
+  privateShopSection.classList.add('hidden');
+  servicesSection.classList.add('hidden');
   checkoutSection.classList.add('hidden');
+  customerOrdersSection.classList.add('hidden');
   adminSection.classList.add('hidden');
+  divisionAdminSection.classList.add('hidden');
+  myOrdersButton.classList.toggle('hidden', !state.user);
   const isAdmin = !!(state.user && state.user.role === 'admin');
   adminLink.classList.toggle('hidden', !isAdmin);
+  divisionAdminLink.classList.toggle('hidden', !Object.keys(getVisibleDivisionRoles()).length);
   logoutButton.classList.remove('hidden');
 }
 
 function showStore() {
+  if (isRetailPage) return showPrivateShop();
+  if (isServicesPage) return showServices();
+  if (!isRestaurantPage) return showHome();
   authSection.classList.add('hidden');
   homeSection.classList.add('hidden');
   storeSection.classList.remove('hidden');
+  privateShopSection.classList.add('hidden');
+  servicesSection.classList.add('hidden');
   checkoutSection.classList.add('hidden');
+  customerOrdersSection.classList.add('hidden');
+  divisionAdminSection.classList.add('hidden');
+  myOrdersButton.classList.toggle('hidden', !state.user);
   const isAdmin = !!(state.user && state.user.role === 'admin');
   adminLink.classList.toggle('hidden', !isAdmin);
+  divisionAdminLink.classList.toggle('hidden', !Object.keys(getVisibleDivisionRoles()).length);
   if (isAdmin) {
     adminSection.classList.remove('hidden');
   } else {
     adminSection.classList.add('hidden');
   }
   logoutButton.classList.remove('hidden');
-  logoutButton.textContent = state.user ? 'Log out' : 'Sign in';
-  memberName.textContent = state.user ? `Welcome, ${state.user.name}` : 'PHLAPZ Kitchen';
+  logoutButton.textContent = state.user ? 'Log out' : 'Account';
+  memberName.textContent = state.user ? `Welcome, ${state.user.name}` : 'PHLAPZ SANDWICH SHOP';
   renderAdminUsers();
+}
+
+function showPrivateShop() {
+  authSection.classList.add('hidden');
+  homeSection.classList.add('hidden');
+  storeSection.classList.add('hidden');
+  privateShopSection.classList.remove('hidden');
+  servicesSection.classList.add('hidden');
+  checkoutSection.classList.add('hidden');
+  customerOrdersSection.classList.add('hidden');
+  divisionAdminSection.classList.add('hidden');
+  myOrdersButton.classList.toggle('hidden', !state.user);
+  adminSection.classList.add('hidden');
+  adminLink.classList.toggle('hidden', !(state.user && state.user.role === 'admin'));
+  divisionAdminLink.classList.toggle('hidden', !Object.keys(getVisibleDivisionRoles()).length);
+  logoutButton.classList.remove('hidden');
+  logoutButton.textContent = state.user ? 'Log out' : 'Account';
+  document.querySelector('#headerSearch').placeholder = 'Search products';
+  renderAdminProducts();
+}
+
+function showServices() {
+  authSection.classList.add('hidden');
+  homeSection.classList.add('hidden');
+  storeSection.classList.add('hidden');
+  privateShopSection.classList.add('hidden');
+  servicesSection.classList.remove('hidden');
+  checkoutSection.classList.add('hidden');
+  customerOrdersSection.classList.add('hidden');
+  divisionAdminSection.classList.add('hidden');
+  myOrdersButton.classList.toggle('hidden', !state.user);
+  adminSection.classList.add('hidden');
+  adminLink.classList.toggle('hidden', !(state.user && state.user.role === 'admin'));
+  divisionAdminLink.classList.toggle('hidden', !Object.keys(getVisibleDivisionRoles()).length);
+  logoutButton.classList.remove('hidden');
+  logoutButton.textContent = state.user ? 'Log out' : 'Account';
+  document.querySelector('#headerSearch').placeholder = 'Search';
 }
 
 function showCheckout() {
   authSection.classList.add('hidden');
   homeSection.classList.add('hidden');
   storeSection.classList.add('hidden');
+  privateShopSection.classList.add('hidden');
+  servicesSection.classList.add('hidden');
   checkoutSection.classList.remove('hidden');
+  customerOrdersSection.classList.add('hidden');
+  divisionAdminSection.classList.add('hidden');
+  myOrdersButton.classList.toggle('hidden', !state.user);
   adminSection.classList.add('hidden');
   adminLink.classList.toggle('hidden', !(state.user && state.user.role === 'admin'));
+  divisionAdminLink.classList.toggle('hidden', !Object.keys(getVisibleDivisionRoles()).length);
   logoutButton.classList.remove('hidden');
   renderCart();
   document.querySelector('#checkoutName').value = state.user?.name || '';
@@ -1048,38 +1843,51 @@ function showAuth() {
   authSection.classList.remove('hidden');
   homeSection.classList.add('hidden');
   storeSection.classList.add('hidden');
+  privateShopSection.classList.add('hidden');
+  servicesSection.classList.add('hidden');
   checkoutSection.classList.add('hidden');
+  customerOrdersSection.classList.add('hidden');
+  myOrdersButton.classList.add('hidden');
   adminSection.classList.add('hidden');
+  divisionAdminSection.classList.add('hidden');
   adminLink.classList.add('hidden');
+  divisionAdminLink.classList.add('hidden');
   logoutButton.classList.remove('hidden');
-  logoutButton.textContent = 'Back to menu';
+  logoutButton.textContent = isRetailPage ? 'Back to Private Shop'
+    : isServicesPage ? 'Back to Services'
+      : isRestaurantPage ? 'Back to Sandwich Shop' : 'Back to PHLAPZ';
+  setMode('login');
   renderCart();
 }
 
 async function loadSession() {
   const response = await fetch('/api/me');
-  if (!response.ok) {
-    showAuth();
-    return;
+  if (response.ok) {
+    const payload = await response.json();
+    state.user = payload.user;
   }
-
-  const payload = await response.json();
-  state.user = payload.user;
-  if (state.user) {
-    adminGreetingName.textContent = state.user.name || 'Admin';
+  if (isServicesPage) {
+    showServices();
+  } else if (isRetailPage) {
+    showPrivateShop();
+    if (state.user) adminGreetingName.textContent = state.user.name || 'Admin';
+    await loadRetailStatus();
+    await fetchProducts();
+  } else if (isRestaurantPage) {
     showStore();
+    if (state.user) adminGreetingName.textContent = state.user.name || 'Admin';
     await loadStorefrontStatus();
     await fetchProducts();
-    if (state.user.role === 'admin') {
-      await fetchUsers();
-      await fetchOrders();
-      await fetchAdminSummary();
-      await initializeCeoPanel();
-    }
   } else {
-    showStore();
-    await loadStorefrontStatus();
-    await fetchProducts();
+    showHome();
+  }
+  if (state.user && state.user.role === 'admin') {
+    await fetchUsers();
+    await fetchOrders();
+    await fetchAdminSummary();
+    await fetchCateringInquiries();
+    await fetchServiceInquiries();
+    await initializeCeoPanel();
   }
 }
 
@@ -1122,9 +1930,13 @@ async function submitAuth(event) {
   state.user = result.user;
   authForm.reset();
   showStore();
-  await loadStorefrontStatus();
+  if (isRestaurantPage) await loadStorefrontStatus();
+  if (isRetailPage) await loadRetailStatus();
   await fetchProducts();
   await fetchUsers();
+  await fetchOrders();
+  await fetchCateringInquiries();
+  await fetchServiceInquiries();
   await initializeCeoPanel();
 }
 
@@ -1218,14 +2030,17 @@ async function submitProduct(event) {
 
   const customizations = formData.get('customizations').toString().split(/\r?\n/)
     .map((line) => line.trim()).filter(Boolean).map((line) => {
-      const separator = line.lastIndexOf('|');
-      return separator < 0 ? { name: line, price: NaN } : {
-        name: line.slice(0, separator).trim(),
-        price: Number(line.slice(separator + 1).trim())
-      };
+      const parts = line.split('|').map((part) => part.trim());
+      if (parts.length === 2) {
+        return { group: 'Extras', name: parts[0], price: Number(parts[1]) };
+      }
+      return parts.length === 3
+        ? { group: parts[0], name: parts[1], price: Number(parts[2]) }
+        : { group: '', name: '', price: NaN };
     });
-  if (customizations.some((option) => !option.name || !Number.isFinite(option.price))) {
-    showNotice('Enter add-ons as a name and price, for example: Add cheese | 1.50.', true);
+  if (customizations.some((option) => !option.group || !option.name
+    || !Number.isFinite(option.price) || option.price < 0)) {
+    showNotice('Enter options as Group | name | price, for example: Extras | Add cheese | 1.50.', true);
     return;
   }
 
@@ -1265,7 +2080,13 @@ async function submitProduct(event) {
 document.querySelectorAll('.tab-button').forEach((button) => {
   button.addEventListener('click', () => setMode(button.dataset.mode));
 });
-document.querySelector('#menuSearch').addEventListener('input', renderProducts);
+['#catalogSearch', '#headerSearch'].forEach((selector) => {
+  document.querySelector(selector).addEventListener('input', (event) => {
+    const otherSearch = selector === '#catalogSearch' ? '#headerSearch' : '#catalogSearch';
+    document.querySelector(otherSearch).value = event.target.value;
+    renderProducts();
+  });
+});
 
 document.querySelectorAll('[data-cta]').forEach((button) => {
   button.addEventListener('click', () => {
@@ -1323,25 +2144,111 @@ orderStatusFilter.addEventListener('change', (event) => {
   state.orderStatus = event.target.value;
   renderAdminOrders();
 });
+document.querySelector('#orderDivisionFilter').addEventListener('change', (event) => {
+  state.orderDivision = event.target.value;
+  renderAdminOrders();
+});
+retailSearch.addEventListener('input', renderRetailProducts);
+retailCategoryFilter.addEventListener('change', renderRetailProducts);
+retailSort.addEventListener('change', renderRetailProducts);
+document.querySelector('#headerSearch').addEventListener('input', () => {
+  if (isRetailPage) {
+    retailSearch.value = document.querySelector('#headerSearch').value;
+    renderRetailProducts();
+  }
+});
+document.querySelector('#retailDetailBack').addEventListener('click', () => {
+  window.history.replaceState({}, '', '/private-shop');
+  renderRetailProducts();
+});
+serviceInquiryForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  serviceInquiryResult.textContent = '';
+  serviceInquiryResult.classList.remove('error');
+  const submitButton = document.querySelector('#serviceInquirySubmit');
+  submitButton.disabled = true;
+  try {
+    const formData = new FormData(serviceInquiryForm);
+    const response = await fetch('/api/services/quote-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.fromEntries(formData.entries()))
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Unable to send your enquiry.');
+    serviceInquiryForm.reset();
+    serviceInquiryResult.textContent = result.message;
+    showNotice('Your service enquiry has been recorded.');
+  } catch (error) {
+    serviceInquiryResult.textContent = error.message || 'Unable to send your enquiry. Please try again.';
+    serviceInquiryResult.classList.add('error');
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+document.querySelector('#refreshServiceInquiries').addEventListener('click', fetchServiceInquiries);
+document.querySelector('#refreshCateringInquiries').addEventListener('click', fetchCateringInquiries);
+myOrdersButton.addEventListener('click', async () => {
+  showCustomerOrders();
+  await fetchMyOrders();
+});
+document.querySelector('#customerOrdersBack').addEventListener('click', () => showStore());
+cateringInquiryForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  cateringInquiryResult.textContent = '';
+  cateringInquiryResult.classList.remove('error');
+  const submitButton = document.querySelector('#cateringSubmit');
+  submitButton.disabled = true;
+  try {
+    const formData = new FormData(cateringInquiryForm);
+    const response = await fetch('/api/sandwiches/catering-requests', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.fromEntries(formData.entries()))
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Unable to send catering enquiry.');
+    cateringInquiryForm.reset();
+    cateringInquiryResult.textContent = result.message;
+    showNotice('Your catering enquiry has been recorded.');
+  } catch (error) {
+    cateringInquiryResult.textContent = error.message || 'Unable to send catering enquiry. Please try again.';
+    cateringInquiryResult.classList.add('error');
+  } finally {
+    submitButton.disabled = false;
+  }
+});
 refreshAdminData.addEventListener('click', async () => {
   if (state.user && state.user.role === 'admin') {
     await fetchUsers();
     await fetchOrders();
     await fetchAdminSummary();
+    await fetchCateringInquiries();
+    await fetchServiceInquiries();
   }
 });
 document.querySelector('#savePaymentSettings').addEventListener('click', savePaymentSettings);
 document.querySelector('#saveBusinessSettings').addEventListener('click', saveBusinessSettings);
+document.querySelector('#saveRetailSettings').addEventListener('click', saveRetailSettings);
 [
   '#checkoutName',
   '#checkoutEmail',
   '#checkoutPhone',
+  '#checkoutStreet',
+  '#checkoutUnit',
+  '#checkoutCity',
+  '#checkoutPostalCode',
   '#checkoutPickupTime',
   '#checkoutNotes',
   '#paymentMethod'
 ].forEach((selector) => {
   document.querySelector(selector).addEventListener('input', resetCheckoutRequestId);
   document.querySelector(selector).addEventListener('change', resetCheckoutRequestId);
+});
+document.querySelector('#checkoutFulfillmentMethod').addEventListener('change', () => {
+  updateCheckoutFulfillmentFields();
+  updateCartTotal();
+  resetCheckoutRequestId();
 });
 
 exportOrdersButton.addEventListener('click', () => {
@@ -1363,12 +2270,6 @@ logoutButton.addEventListener('click', async () => {
   showStore();
   await fetchProducts();
 });
-document.querySelector('#homeLink')?.addEventListener('click', (event) => {
-  event.preventDefault();
-  showStore();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-});
-
 mobileNavToggle.addEventListener('click', () => {
   const isExpanded = mobileNavToggle.getAttribute('aria-expanded') === 'true';
   mobileNavToggle.setAttribute('aria-expanded', String(!isExpanded));
@@ -1398,20 +2299,16 @@ window.addEventListener('resize', () => {
   mainNav.classList.remove('is-open');
 });
 
-document.querySelector('#shopLink')?.addEventListener('click', (event) => {
-  event.preventDefault();
-  showStore();
-  const target = document.querySelector('#storeSection');
-  if (target) {
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-});
-
 document.querySelector('#checkoutLink')?.addEventListener('click', (event) => {
   event.preventDefault();
   if (!state.cart.length) {
     showNotice('Your cart is empty. Add items before checking out.', true);
     showStore();
+    return;
+  }
+  if (isRetailPage && !state.user) {
+    showAuth();
+    showNotice('Sign in to your Private Shop account before checkout.');
     return;
   }
 
@@ -1441,6 +2338,10 @@ document.querySelector('#adminLink')?.addEventListener('click', async (event) =>
   authSection.classList.add('hidden');
   homeSection.classList.add('hidden');
   storeSection.classList.add('hidden');
+  privateShopSection.classList.add('hidden');
+  servicesSection.classList.add('hidden');
+  customerOrdersSection.classList.add('hidden');
+  divisionAdminSection.classList.add('hidden');
   adminSection.classList.remove('hidden');
   logoutButton.classList.remove('hidden');
   const target = document.querySelector('#adminSection');
@@ -1451,8 +2352,23 @@ document.querySelector('#adminLink')?.addEventListener('click', async (event) =>
     await fetchUsers();
     await fetchOrders();
     await fetchAdminSummary();
+    await fetchCateringInquiries();
+    await fetchServiceInquiries();
     await initializeCeoPanel();
   }
+});
+
+divisionAdminLink?.addEventListener('click', async (event) => {
+  event.preventDefault();
+  await loadDivisionDashboard();
+  divisionAdminSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+
+divisionAdminBack?.addEventListener('click', () => {
+  if (isRetailPage) return showPrivateShop();
+  if (isServicesPage) return showServices();
+  if (isRestaurantPage) return showStore();
+  showHome();
 });
 
 document.querySelector('#homeToShopBtn')?.addEventListener('click', () => {
@@ -1467,9 +2383,23 @@ categoryFilter.addEventListener('change', (event) => {
   state.filter = event.target.value;
   renderProducts();
 });
+document.querySelectorAll('[data-shop-category]').forEach((link) => {
+  link.addEventListener('click', () => {
+    const category = link.dataset.shopCategory;
+    state.filter = Array.from(categoryFilter.options).some((option) => option.value === category)
+      ? category : 'All';
+    categoryFilter.value = state.filter;
+    renderProducts();
+  });
+});
 cartButton.addEventListener('click', () => {
   if (!state.cart.length) {
     showStore();
+    return;
+  }
+  if (isRetailPage && !state.user) {
+    showAuth();
+    showNotice('Sign in to your Private Shop account before checkout.');
     return;
   }
 
@@ -1486,12 +2416,21 @@ document.querySelector('#checkoutButton').addEventListener('click', async () => 
   }
 
   const paymentMethod = document.querySelector('#paymentMethod').value;
+  const fulfillmentMethod = document.querySelector('#checkoutFulfillmentMethod').value;
+  const isDelivery = fulfillmentMethod === 'delivery';
   const pickupValue = document.querySelector('#checkoutPickupTime').value;
   const pickupDate = pickupValue ? new Date(pickupValue) : null;
   const contact = {
     name: document.querySelector('#checkoutName').value.trim(),
     email: document.querySelector('#checkoutEmail').value.trim(),
     phone: document.querySelector('#checkoutPhone').value.trim(),
+    fulfillmentMethod,
+    street: document.querySelector('#checkoutStreet').value.trim(),
+    unit: document.querySelector('#checkoutUnit').value.trim(),
+    city: document.querySelector('#checkoutCity').value.trim(),
+    province: isDelivery ? document.querySelector('#checkoutProvince').value.trim().toUpperCase() : '',
+    postalCode: document.querySelector('#checkoutPostalCode').value.trim(),
+    country: isDelivery ? document.querySelector('#checkoutCountry').value.trim().toUpperCase() : '',
     pickupTime: pickupDate && Number.isFinite(pickupDate.getTime()) ? pickupDate.toISOString() : '',
     notes: document.querySelector('#checkoutNotes').value.trim()
   };
@@ -1499,8 +2438,13 @@ document.querySelector('#checkoutButton').addEventListener('click', async () => 
     contact.name = state.user.name;
     contact.email = state.user.email;
   }
-  if (!paymentMethod || !contact.name || !contact.email || !contact.pickupTime) {
-    showNotice('Enter your name, email, pickup time, and payment method.', true);
+  if (!paymentMethod || !contact.name || !contact.email
+    || (isDelivery && (!contact.street || !contact.city || !contact.province || !contact.postalCode || !contact.country
+      || (isRestaurantPage && !contact.phone)))
+    || (!isDelivery && !contact.pickupTime)) {
+    showNotice(isDelivery
+      ? 'Enter your name, email, phone, and complete delivery address.'
+      : 'Enter your name, email, pickup time, and payment method.', true);
     return;
   }
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(state.checkoutRequestId)) {
@@ -1561,9 +2505,12 @@ document.querySelector('#checkoutButton').addEventListener('click', async () => 
   } catch (error) {
     showNotice(error.message || 'Unable to complete checkout.', true);
   } finally {
-    checkoutButton.disabled = !state.storefrontStatus.orderingEnabled
-      || (state.paymentOptions.stripe === false && !state.paymentOptions.manualMethods?.length);
-    checkoutButton.textContent = 'Place order';
+    const checkoutEnabled = isRetailPage
+      ? state.retailStatus.orderingEnabled
+      : state.storefrontStatus.orderingEnabled;
+    checkoutButton.disabled = !checkoutEnabled || state.paymentOptions.stripe === false;
+    checkoutButton.textContent = checkoutEnabled && state.paymentOptions.stripe
+      ? 'Pay securely with Stripe' : 'Online ordering unavailable';
   }
 });
 setMode('login');

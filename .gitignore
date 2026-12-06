@@ -6,12 +6,17 @@ public/uploads/node_modules/
 !.env.example
 data/sessions/
 data/uploads/
+data/.signature-sandwich-menu-v1
 npm-debug.log*
 .DS_Store
 coverage/
 .vite/
 data/users.json
+data/orders.json
 data/business-settings.json
 data/payment-settings.json
+data/retail-settings.json
+data/services-requests.json
+data/catering-requests.json
 data/*.bak
 data/*.tmp

@@ -7,9 +7,11 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { promisify } = require('util');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const multer = require('multer');
 const Stripe = require('stripe');
 const nodemailer = require('nodemailer');
+const { PostgresStore } = require('./lib/postgres-store');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -22,14 +24,37 @@ const scrypt = promisify(crypto.scrypt);
 app.set('trust proxy', 1);
 const bundledDataPath = path.join(__dirname, 'data');
 const dataPath = process.env.DATA_DIR || bundledDataPath;
+const postgresStore = process.env.DATABASE_URL
+  ? new PostgresStore({
+      connectionString: process.env.DATABASE_URL,
+      migrationConnectionString: process.env.DATABASE_MIGRATION_URL || process.env.DATABASE_URL,
+      ssl: process.env.DATABASE_SSL === 'true',
+      migrationSsl: process.env.DATABASE_MIGRATION_SSL === undefined
+        ? process.env.DATABASE_SSL === 'true'
+        : process.env.DATABASE_MIGRATION_SSL === 'true',
+      requireSeparateMigrationUser: isProduction,
+      migrationsDirectory: path.join(__dirname, 'migrations')
+    })
+  : null;
+if (isProduction && !postgresStore) {
+  throw new Error('DATABASE_URL must be configured for production PostgreSQL storage.');
+}
+if (isProduction && !process.env.DATABASE_MIGRATION_URL) {
+  throw new Error('DATABASE_MIGRATION_URL must be configured for privileged schema migrations; DATABASE_URL is runtime-only.');
+}
+const storageContext = new AsyncLocalStorage();
 const productsPath = path.join(dataPath, 'products.json');
 const usersPath = path.join(dataPath, 'users.json');
 const ordersPath = path.join(dataPath, 'orders.json');
+const servicesRequestsPath = path.join(dataPath, 'services-requests.json');
+const retailSettingsPath = path.join(dataPath, 'retail-settings.json');
+const cateringRequestsPath = path.join(dataPath, 'catering-requests.json');
 const paymentSettingsPath = path.join(dataPath, 'payment-settings.json');
 const businessSettingsPath = path.join(dataPath, 'business-settings.json');
 const sessionPath = path.join(dataPath, 'sessions');
 const uploadsPath = path.join(dataPath, 'uploads');
 const stripe = process.env.STRIPE_SECRET_KEY ? new Stripe(process.env.STRIPE_SECRET_KEY) : null;
+const stripeCheckoutEnabled = process.env.STRIPE_CHECKOUT_ENABLED === 'true';
 const adminEmail = process.env.ADMIN_EMAIL || '';
 const foodCategories = new Set([
   'Signature Sandwiches',
@@ -37,6 +62,18 @@ const foodCategories = new Set([
   'Jamaican Patties',
   'Combos',
   'Drinks'
+]);
+const divisionRoleKeys = new Set(['retail', 'services', 'restaurant']);
+const divisionRouteKeys = {
+  'private-shop': 'retail',
+  services: 'services',
+  'sandwich-shop': 'restaurant'
+};
+const unverifiedSeedSandwichIds = new Set([
+  'PHLAPZ-SIG-BREAKFAST',
+  'PHLAPZ-SIG-TUNA',
+  'PHLAPZ-SIG-TURKEY',
+  'PHLAPZ-SIG-BLT'
 ]);
 const foodOrderingEnabled = process.env.FOOD_ORDERING_ENABLED === 'true';
 const ceoRequestWindows = new Map();
@@ -68,7 +105,8 @@ for (const fileName of ['products.json', 'orders.json']) {
 
   if (
     path.resolve(sourcePath) !== path.resolve(targetPath) &&
-    fs.existsSync(sourcePath)
+    fs.existsSync(sourcePath) &&
+    !(postgresStore && fileName === 'orders.json')
   ) {
     fs.copyFileSync(sourcePath, targetPath);
   } else {
@@ -94,7 +132,6 @@ function ensureSnowblowerDraft() {
   });
   writeJson(productsPath, products);
 }
-ensureSnowblowerDraft();
 fs.mkdirSync(uploadsPath, { recursive: true, mode: 0o700 });
 fs.mkdirSync(sessionPath, { recursive: true, mode: 0o700 });
 const sessionStore = new FileStore({
@@ -179,6 +216,79 @@ app.use(session({
   }
 }));
 
+app.use('/api', async (req, res, next) => {
+  if (!postgresStore) return next();
+
+  let context;
+  try {
+    const publicCatalogPaths = ['/products', '/menu', '/shop', '/retail-status', '/storefront-status'];
+    const authFlowPaths = [
+      '/login',
+      '/signup',
+      '/password-reset/request',
+      '/password-reset/complete'
+    ];
+    const publicSubmissionDivision = req.path === '/services/quote-requests'
+      ? 'services'
+      : req.path === '/sandwiches/catering-requests' ? 'sandwich-shop' : '';
+    const publicSettingsAccess = {
+      '/payment-options': ['retail-settings.json', 'payment-settings.json', 'business-settings.json'],
+      '/retail-status': ['retail-settings.json', 'payment-settings.json'],
+      '/storefront-status': ['business-settings.json'],
+      '/create-checkout-session': ['retail-settings.json', 'payment-settings.json', 'business-settings.json']
+    };
+    context = await postgresStore.beginRequest({
+      write: !['GET', 'HEAD', 'OPTIONS'].includes(req.method),
+      principalId: req.session?.user?.id || null,
+      accessMode: {
+        authFlow: authFlowPaths.includes(req.path),
+        publicCatalog: (req.method === 'GET' && publicCatalogPaths.includes(req.path))
+          || req.path === '/create-checkout-session',
+        publicCheckout: req.path === '/create-checkout-session',
+        customerEmail: req.body?.customerEmail || req.body?.email || '',
+        publicSubmissionDivision,
+        settingsAccess: publicSettingsAccess[req.path] || []
+      }
+    });
+  } catch (error) {
+    return next(error);
+  }
+
+  let finalizing = false;
+  const originalJson = res.json.bind(res);
+  const originalSend = res.send.bind(res);
+  const originalEnd = res.end.bind(res);
+  const finalize = (send, args) => {
+    if (finalizing) return send(...args);
+    finalizing = true;
+    const operation = res.statusCode >= 400
+      ? postgresStore.rollback(context)
+      : postgresStore.commit(context);
+    operation.then(() => send(...args)).catch((error) => {
+      console.error('[Database] Request transaction failed:', { code: error.code || 'UNKNOWN' });
+      if (!res.headersSent) {
+        res.statusCode = 503;
+        originalJson({ error: 'The request could not be saved. Please try again.' });
+      } else {
+        res.destroy(error);
+      }
+    });
+    return res;
+  };
+  res.json = (...args) => finalize(originalJson, args);
+  res.send = (...args) => finalize(originalSend, args);
+  res.end = (...args) => finalize(originalEnd, args);
+  res.once('close', () => {
+    if (!finalizing) {
+      finalizing = true;
+      postgresStore.rollback(context).catch((error) => {
+        console.error('[Database] Request rollback failed:', { code: error.code || 'UNKNOWN' });
+      });
+    }
+  });
+  storageContext.run(context, () => next());
+});
+
 app.use((req, res, next) => {
   const sessionUser = req.session?.user;
   if (!sessionUser?.id) {
@@ -219,13 +329,13 @@ app.use('/api', (req, res, next) => {
 });
 
 function ensureOrdersFile() {
-  if (!fs.existsSync(ordersPath)) {
+  if (!storageDocumentExists(ordersPath)) {
     writeJson(ordersPath, []);
   }
 }
 
 function getPaymentSettings() {
-  if (!fs.existsSync(paymentSettingsPath)) {
+  if (!storageDocumentExists(paymentSettingsPath)) {
     writeJson(paymentSettingsPath, { manualMethods: [], taxRates: [] });
   }
   const settings = readJson(paymentSettingsPath);
@@ -236,12 +346,25 @@ function getPaymentSettings() {
 }
 
 function getBusinessSettings() {
-  const settings = fs.existsSync(businessSettingsPath) ? readJson(businessSettingsPath) : {};
+  const settings = storageDocumentExists(businessSettingsPath) ? readJson(businessSettingsPath) : {};
+  const deliveryAreas = Array.isArray(settings.deliveryAreas)
+    ? settings.deliveryAreas.filter((area) => typeof area === 'string').map((area) => area.trim()).filter(Boolean)
+    : [];
+  const rawDeliveryFee = settings.deliveryFeePerItem;
+  const deliveryFeePerItem = rawDeliveryFee === null || rawDeliveryFee === undefined || rawDeliveryFee === ''
+    ? null : Number(rawDeliveryFee);
+  if (deliveryFeePerItem !== null
+    && (!Number.isFinite(deliveryFeePerItem) || deliveryFeePerItem < 0 || deliveryFeePerItem > 1000)) {
+    throw new Error('Configured delivery fee must be a non-negative amount no greater than 1000.');
+  }
+  const hasDeliveryFee = deliveryFeePerItem !== null;
   return {
     acceptingOrders: settings.acceptingOrders === true,
     temporarilyClosed: settings.temporarilyClosed === true,
-    pickupEnabled: settings.pickupEnabled !== false,
-    deliveryEnabled: false,
+    pickupEnabled: settings.pickupEnabled === true,
+    deliveryEnabled: settings.deliveryEnabled === true && deliveryAreas.length > 0 && hasDeliveryFee,
+    deliveryAreas,
+    deliveryFeePerItem: hasDeliveryFee ? Math.round(deliveryFeePerItem * 100) / 100 : null,
     timezone: 'America/Toronto',
     minimumLeadMinutes: Number.isInteger(settings.minimumLeadMinutes)
       ? Math.min(1440, Math.max(0, settings.minimumLeadMinutes)) : 30,
@@ -250,14 +373,43 @@ function getBusinessSettings() {
   };
 }
 
+function getRetailSettings() {
+  const settings = storageDocumentExists(retailSettingsPath) ? readJson(retailSettingsPath) : {};
+  const shippingFee = settings.shippingFee === null || settings.shippingFee === undefined
+    || settings.shippingFee === '' ? null : Number(settings.shippingFee);
+  return {
+    acceptingOrders: settings.acceptingOrders === true,
+    shippingFee: Number.isFinite(shippingFee) && shippingFee >= 0 ? Math.round(shippingFee * 100) / 100 : null
+  };
+}
+
+function isRetailOrderingAvailable(settings = getRetailSettings()) {
+  return Boolean(stripe && stripeCheckoutEnabled) && settings.acceptingOrders && settings.shippingFee !== null
+    && getPaymentSettings().taxRates.length > 0;
+}
+
 function isFoodOrderingAvailable(settings = getBusinessSettings()) {
   return foodOrderingEnabled && settings.acceptingOrders && !settings.temporarilyClosed
-    && settings.pickupEnabled && Object.keys(settings.hours).some((day) => {
+    && (settings.pickupEnabled || settings.deliveryEnabled) && Object.keys(settings.hours).some((day) => {
       const interval = settings.hours[day];
       return interval && /^([01]\d|2[0-3]):[0-5]\d$/.test(interval.open)
         && /^([01]\d|2[0-3]):[0-5]\d$/.test(interval.close)
         && interval.open < interval.close;
     });
+}
+
+function isWithinDeliveryHours(settings, date = new Date()) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: settings.timezone,
+    weekday: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(date).map((part) => [part.type, part.value]));
+  const interval = settings.hours[String(parts.weekday || '').toLowerCase()];
+  if (!interval) return false;
+  const currentTime = `${parts.hour}:${parts.minute}`;
+  return currentTime >= interval.open && currentTime < interval.close;
 }
 
 function isValidPickupSlot(value, settings) {
@@ -284,6 +436,9 @@ function isValidPickupSlot(value, settings) {
 }
 
 function normalizeOrder(order) {
+  if (!order.division) {
+    order.division = order.salesChannel === 'website' ? 'restaurant' : 'retail';
+  }
   if (!order.orderStatus) {
     if (order.status === 'fulfilled') {
       order.orderStatus = 'CONFIRMED';
@@ -323,6 +478,7 @@ function addOrderHistory(order, action, actor, details = '') {
 function serializeCustomerOrder(order) {
   return {
     id: order.id,
+    division: order.division,
     orderStatus: order.orderStatus,
     paymentStatus: order.paymentStatus,
     fulfillmentStatus: order.fulfillmentStatus,
@@ -335,6 +491,11 @@ function serializeCustomerOrder(order) {
     paymentInstructions: order.paymentInstructions,
     fulfillmentMethod: order.fulfillmentMethod || 'delivery',
     pickupTime: order.pickupTime || '',
+    items: Array.isArray(order.items) ? order.items.map((item) => ({
+      name: item.name,
+      quantity: item.quantity,
+      price: item.price
+    })) : [],
     createdAt: order.createdAt
   };
 }
@@ -344,25 +505,33 @@ function hasPendingOrderEmails(order) {
     Object.values(notification).some((entry) => entry.status === 'failed'));
 }
 
-function getOrderTotals(items, province, settings, country = 'CA') {
+function getOrderTotals(items, province, settings, country = 'CA', shipping = 0) {
   const subtotalCents = items.reduce((sum, item) => sum + Math.round(item.price * 100) * item.quantity, 0);
+  const shippingCents = Math.round(Number(shipping) * 100);
   const jurisdiction = `${String(country || '').trim().toUpperCase()}-${String(province || '').trim().toUpperCase()}`;
   const taxRate = settings.taxRates.find((entry) => entry.jurisdiction === jurisdiction);
   if (!taxRate) {
     return { error: `No tax rate is configured for ${jurisdiction}. Please contact the store before placing this order.` };
   }
-  const taxCents = Math.round(subtotalCents * Number(taxRate.rate));
+  const taxCents = Math.round((subtotalCents + shippingCents) * Number(taxRate.rate));
   return {
     subtotal: subtotalCents / 100,
-    shipping: 0,
+    shipping: shippingCents / 100,
     tax: taxCents / 100,
     taxJurisdiction: jurisdiction,
     taxRate: Number(taxRate.rate),
-    amount: (subtotalCents + taxCents) / 100
+    amount: (subtotalCents + shippingCents + taxCents) / 100
   };
 }
 
 function readJson(filePath) {
+  const context = storageContext.getStore();
+  if (context) {
+    const name = path.basename(filePath);
+    if (!context.documents.has(name)) throw new Error(`Unknown PostgreSQL document: ${name}`);
+    return context.documents.get(name);
+  }
+  if (postgresStore) throw new Error('PostgreSQL documents may only be accessed inside a request or startup transaction.');
   try {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
   } catch (error) {
@@ -378,7 +547,20 @@ function readJson(filePath) {
   }
 }
 
+function storageDocumentExists(filePath) {
+  const context = storageContext.getStore();
+  return context ? context.documents.has(path.basename(filePath)) : fs.existsSync(filePath);
+}
+
 function writeJson(filePath, data) {
+  const context = storageContext.getStore();
+  if (context) {
+    const name = path.basename(filePath);
+    if (!context.documents.has(name)) throw new Error(`Unknown PostgreSQL document: ${name}`);
+    context.documents.set(name, data);
+    return;
+  }
+  if (postgresStore) throw new Error('PostgreSQL documents may only be written inside a request or startup transaction.');
   const temporaryPath = `${filePath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
   const backupPath = `${filePath}.bak`;
   let backupTemporaryPath;
@@ -427,7 +609,12 @@ function runSerializedStoreWork(work) {
 
 function getConfiguredOrigin() {
   try {
-    return new URL(process.env.SITE_ORIGIN || process.env.APP_URL || `http://localhost:${PORT}`).origin;
+    const appUrl = process.env.APP_URL || `${isProduction ? 'https' : 'http'}://localhost:${PORT}`;
+    const siteOrigin = process.env.SITE_ORIGIN || appUrl;
+    const configuredUrl = /^[a-z][a-z\d+.-]*:\/\//i.test(siteOrigin)
+      ? siteOrigin
+      : `${new URL(appUrl).protocol}//${siteOrigin}`;
+    return new URL(configuredUrl).origin;
   } catch {
     return '';
   }
@@ -467,6 +654,62 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+function getDivisionRole(user, division) {
+  const key = divisionRouteKeys[division];
+  if (!key) return null;
+  if (user?.role === 'admin') return 'admin';
+  const role = user?.divisionRoles?.[key];
+  return role === 'admin' || role === 'staff' ? role : null;
+}
+
+function requireDivisionAccess(req, res, next) {
+  if (!req.session?.user?.id || req.session.user.approved !== true) {
+    return res.status(401).json({ error: 'Approved staff access is required.' });
+  }
+  const role = getDivisionRole(req.session.user, req.params.division);
+  if (!role) {
+    return res.status(403).json({ error: 'You are not authorized to manage this division.' });
+  }
+  req.divisionRole = role;
+  next();
+}
+
+function getOrderDivision(order) {
+  if (order.division === 'restaurant') return 'sandwich-shop';
+  if (order.division === 'retail') return 'private-shop';
+  return null;
+}
+
+function getProductDivision(product) {
+  return foodCategories.has(product.category) ? 'sandwich-shop' : 'private-shop';
+}
+
+function serializeDivisionStaffOrder(order) {
+  const {
+    amount,
+    subtotal,
+    shipping,
+    tax,
+    taxRate,
+    taxJurisdiction,
+    paymentMethod,
+    paymentMethodId,
+    paymentMethodName,
+    paymentInstructions,
+    paymentStatus,
+    paymentError,
+    stripeSessionId,
+    stripePaymentIntent,
+    refundId,
+    refundStatus,
+    emailNotifications,
+    history,
+    internalNotes,
+    ...staffOrder
+  } = order;
+  return staffOrder;
+}
+
 function requireMember(req, res, next) {
   if (!req.session?.user?.id || req.session.user.approved !== true) {
     return res.status(401).json({ error: 'Approved member access is required.' });
@@ -498,7 +741,16 @@ app.use('/api/admin', (req, res, next) => {
 });
 
 async function initializeUsersFile() {
-  if (fs.existsSync(usersPath)) {
+  if (postgresStore) {
+    const databaseUsers = readJson(usersPath);
+    if (databaseUsers.length > 0) return;
+    if (fs.existsSync(usersPath)) {
+      const localUsers = JSON.parse(fs.readFileSync(usersPath, 'utf8'));
+      if (Array.isArray(localUsers) && localUsers.length > 0) {
+        throw new Error('PostgreSQL has no users but DATA_DIR/users.json contains accounts. Import and verify the JSON data before startup.');
+      }
+    }
+  } else if (fs.existsSync(usersPath)) {
     fs.chmodSync(usersPath, 0o600);
     return;
   }
@@ -513,7 +765,7 @@ async function initializeUsersFile() {
     throw new Error('Configure INITIAL_ADMIN_EMAIL and INITIAL_ADMIN_PASSWORD to bootstrap the first admin account.');
   }
 
-  const users = [];
+  const users = postgresStore ? readJson(usersPath) : [];
   if (email) {
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
       || typeof password !== 'string' || password.length < 12 || password.length > 1024
@@ -528,7 +780,8 @@ async function initializeUsersFile() {
       passwordHash: await hashPassword(password),
       role: 'admin',
       approved: true,
-      authVersion: 0
+      authVersion: 0,
+      divisionRoles: {}
     });
   }
 
@@ -566,6 +819,10 @@ async function migratePlaintextPasswords() {
       user.authVersion = Number(user.authVersion || 0);
       changed = true;
     }
+    if (!user.divisionRoles || typeof user.divisionRoles !== 'object' || Array.isArray(user.divisionRoles)) {
+      user.divisionRoles = {};
+      changed = true;
+    }
   }
   if (changed) {
     writeJson(usersPath, users);
@@ -594,7 +851,16 @@ function getUserByEmail(email) {
 }
 
 function serializeUser(user) {
-  return { id: user.id, name: user.name, email: user.email, role: user.role, approved: user.approved };
+  const divisionRoles = Object.fromEntries(Object.entries(user.divisionRoles || {})
+    .filter(([division, role]) => divisionRoleKeys.has(division) && ['admin', 'staff'].includes(role)));
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    approved: user.approved,
+    divisionRoles
+  };
 }
 
 function requirePHLAPZOwner(req, res, next) {
@@ -664,7 +930,7 @@ function parseProductFoodDetails(body, currentProduct) {
   const allergens = normalizeList(body?.allergens, 30, 'Allergens');
   const customizations = body?.customizations === undefined ? [] : body.customizations;
   const customizationNames = Array.isArray(customizations)
-    ? customizations.map((option) => String(option?.name || '').trim().toLowerCase()) : [];
+    ? customizations.map((option) => `${String(option?.group || 'Extras').trim().toLowerCase()}\0${String(option?.name || '').trim().toLowerCase()}`) : [];
   const customizationIds = Array.isArray(customizations)
     ? customizations.map((option) => option?.id).filter((id) => typeof id === 'string') : [];
   const preparationMinutes = body?.preparationMinutes === undefined || body.preparationMinutes === null
@@ -673,6 +939,7 @@ function parseProductFoodDetails(body, currentProduct) {
     || new Set(customizationNames).size !== customizationNames.length
     || new Set(customizationIds).size !== customizationIds.length
     || customizations.some((option) => typeof option?.name !== 'string'
+      || (option.group !== undefined && (typeof option.group !== 'string' || !option.group.trim() || option.group.trim().length > 40))
       || !option.name.trim() || option.name.trim().length > 80
       || !Number.isFinite(Number(option.price)) || Number(option.price) < 0 || Number(option.price) > 1000
       || Math.abs(Number(option.price) * 100 - Math.round(Number(option.price) * 100)) > 1e-8)
@@ -690,8 +957,10 @@ function parseProductFoodDetails(body, currentProduct) {
     customizations: customizations.map((option) => ({
       id: typeof option.id === 'string' && /^[a-z0-9_-]{1,80}$/i.test(option.id)
         ? option.id
-        : currentProduct?.customizations?.find((existing) => existing.name === option.name.trim())?.id
+        : currentProduct?.customizations?.find((existing) =>
+          existing.name === option.name.trim() && (existing.group || 'Extras') === (option.group || 'Extras'))?.id
           || `custom-${crypto.randomUUID()}`,
+      group: typeof option.group === 'string' ? option.group.trim() : 'Extras',
       name: option.name.trim(),
       price: Math.round(Number(option.price) * 100) / 100
     }))
@@ -699,6 +968,8 @@ function parseProductFoodDetails(body, currentProduct) {
 }
 
 function getStripeCheckoutParameters(order) {
+  const divisionPath = order.division === 'restaurant' ? '/Sandwiches' : '/private-shop';
+  const appUrl = process.env.APP_URL || 'http://localhost:3000';
   const lineItems = order.items.map((item) => ({
     price_data: {
       currency: 'cad',
@@ -710,6 +981,16 @@ function getStripeCheckoutParameters(order) {
     },
     quantity: item.quantity
   }));
+  if (Number(order.shipping || 0) > 0) {
+    lineItems.push({
+      price_data: {
+        currency: 'cad',
+        product_data: { name: order.fulfillmentMethod === 'delivery' ? 'Delivery fee' : 'Shipping' },
+        unit_amount: Math.round(Number(order.shipping) * 100)
+      },
+      quantity: 1
+    });
+  }
   if (Number(order.tax || 0) > 0) {
     lineItems.push({
       price_data: {
@@ -724,8 +1005,8 @@ function getStripeCheckoutParameters(order) {
     mode: 'payment',
     expires_at: order.checkoutExpiresAt,
     line_items: lineItems,
-    success_url: `${process.env.APP_URL || 'http://localhost:3000'}/?checkout=success`,
-    cancel_url: `${process.env.APP_URL || 'http://localhost:3000'}/?checkout=cancelled`,
+    success_url: `${appUrl}${divisionPath}?checkout=success&order_id=${encodeURIComponent(order.id)}`,
+    cancel_url: `${appUrl}${divisionPath}?checkout=cancelled`,
     customer_email: order.customerEmail,
     metadata: {
       orderId: order.id,
@@ -797,7 +1078,7 @@ app.get('/api/health', (req, res) => {
 async function sendOrderNotification(orders, order, eventKey) {
   const messages = {
     received: 'We received your order. The store owner will review it before confirming.',
-    stripe_paid: 'Your Stripe payment was verified. The order is still awaiting the store owner’s review.',
+    stripe_paid: 'Thank you for ordering sandwiches from PHLAPZ! Your Stripe payment is confirmed. We have received your order details and will follow up with delivery updates.',
     stripe_paid_closed: 'A Stripe payment was received after this order was closed. The store owner will review the payment and refund if appropriate.',
     confirmed: 'Your order has been approved by the store owner.',
     rejected: 'The store owner has rejected your order. Contact support if you have questions.',
@@ -813,12 +1094,16 @@ async function sendOrderNotification(orders, order, eventKey) {
   if (!order.emailNotifications[eventKey]) order.emailNotifications[eventKey] = {};
   const delivery = order.emailNotifications[eventKey];
   const recipients = [
-    ...(['received', 'stripe_paid', 'stripe_paid_closed'].includes(eventKey) ? [{ key: 'owner', email: adminEmail }] : []),
-    { key: 'customer', email: order.customerEmail }
+    ...(['stripe_paid', 'stripe_paid_closed'].includes(eventKey)
+      || (eventKey === 'received' && order.paymentMethod !== 'stripe')
+      ? [{ key: 'owner', email: adminEmail }] : []),
+    ...(eventKey !== 'received' || order.paymentMethod !== 'stripe'
+      ? [{ key: 'customer', email: order.customerEmail }] : [])
   ];
+  if (!recipients.length) return true;
   const items = (order.items || []).map((item) => `${item.name} x${item.quantity} @ ${formatCurrency(item.price)}`).join('\n');
   const address = order.address
-    ? [order.address.street, order.address.city, order.address.province, order.address.postalCode, order.address.country].filter(Boolean).join(', ')
+    ? [order.address.street, order.address.unit, order.address.city, order.address.province, order.address.postalCode, order.address.country].filter(Boolean).join(', ')
     : 'Not provided';
   const summary = [
     message,
@@ -837,6 +1122,7 @@ async function sendOrderNotification(orders, order, eventKey) {
     `Order status: ${order.orderStatus}`,
     `Fulfillment status: ${order.fulfillmentStatus}`,
     ...(order.fulfillmentMethod === 'pickup' ? [`Pickup requested: ${order.pickupTime || 'Not specified'}`] : []),
+    ...(order.fulfillmentMethod === 'delivery' ? [`Delivery timing: ${order.deliveryTime || 'As soon as possible'}`] : []),
     ...(order.customerNotes ? [`Customer notes: ${order.customerNotes}`] : []),
     `Date: ${order.createdAt}`,
     ...(order.paymentMethod === 'stripe' ? [`Stripe reference: ${order.stripeSessionId || order.stripePaymentIntent || 'pending'}`] : []),
@@ -910,7 +1196,8 @@ app.post('/api/signup', async (req, res, next) => {
         passwordHash: await hashPassword(password),
         role: 'member',
         approved: true,
-        authVersion: 0
+        authVersion: 0,
+        divisionRoles: {}
       };
       users.push(user);
       writeJson(usersPath, users);
@@ -1088,18 +1375,24 @@ app.get('/api/admin/users', (req, res) => {
       name: user.name,
       email: user.email,
       role: user.role,
-      approved: user.approved
+      approved: user.approved,
+      divisionRoles: serializeUser(user).divisionRoles
     }));
 
   res.json(users);
 });
 
 app.put('/api/admin/users/:id', (req, res) => {
-  const { role, approved } = req.body || {};
+  const { role, approved, divisionRoles } = req.body || {};
+  const invalidDivisionRoles = divisionRoles !== undefined
+    && (!divisionRoles || typeof divisionRoles !== 'object' || Array.isArray(divisionRoles)
+      || Object.entries(divisionRoles).some(([division, assignedRole]) =>
+        !divisionRoleKeys.has(division) || !['admin', 'staff'].includes(assignedRole)));
   if ((role !== undefined && !['admin', 'member'].includes(role))
     || (approved !== undefined && typeof approved !== 'boolean')
-    || (role === undefined && approved === undefined)) {
-    return res.status(400).json({ error: 'Provide a valid role or approval status.' });
+    || invalidDivisionRoles
+    || (role === undefined && approved === undefined && divisionRoles === undefined)) {
+    return res.status(400).json({ error: 'Provide a valid role, approval status, or division role assignments.' });
   }
 
   const users = readJson(usersPath);
@@ -1122,6 +1415,7 @@ app.put('/api/admin/users/:id', (req, res) => {
 
   if (role !== undefined) user.role = role;
   if (approved !== undefined) user.approved = approved;
+  if (divisionRoles !== undefined) user.divisionRoles = { ...divisionRoles };
   user.authVersion = Number(user.authVersion || 0) + 1;
 
   writeJson(usersPath, users);
@@ -1158,14 +1452,7 @@ app.get('/api/admin/ceo/access', requirePHLAPZOwner, (req, res) => {
 });
 
 app.post('/api/admin/ceo', requirePHLAPZOwner, async (req, res) => {
-  const configuredOrigin = process.env.SITE_ORIGIN || process.env.APP_URL;
-  let expectedOrigin;
-  try {
-    expectedOrigin = configuredOrigin ? new URL(configuredOrigin).origin : '';
-  } catch {
-    expectedOrigin = '';
-  }
-
+  const expectedOrigin = getConfiguredOrigin();
   if (!expectedOrigin) {
     return res.status(503).json({ error: 'AI CEO site origin is not configured.' });
   }
@@ -1600,15 +1887,196 @@ app.get('/api/products', (req, res) => {
     return res.status(401).json({ error: 'Approved member access is required.' });
   }
   const products = readJson(productsPath);
-  const visibleProducts = products.filter((product) => product.published !== false || req.session.user?.role === 'admin');
+  const visibleProducts = products.filter((product) => !unverifiedSeedSandwichIds.has(String(product.id))
+    && (product.published !== false || req.session.user?.role === 'admin'));
   res.json(visibleProducts.map(({ stockAdjustmentEvents, stockReleaseEvents, ...product }) => product));
 });
 
 app.get('/api/menu', (req, res) => {
   const products = readJson(productsPath)
-    .filter((product) => product.published !== false && foodCategories.has(product.category))
+    .filter((product) => !unverifiedSeedSandwichIds.has(String(product.id))
+      && product.published !== false && foodCategories.has(product.category))
     .map(({ stockAdjustmentEvents, stockReleaseEvents, ...product }) => product);
   res.json(products);
+});
+
+app.get('/api/shop', (req, res) => {
+  const products = readJson(productsPath)
+    .filter((product) => product.published !== false && !foodCategories.has(product.category))
+    .map(({ stockAdjustmentEvents, stockReleaseEvents, ...product }) => product);
+  res.json(products);
+});
+
+app.get('/api/retail-status', (req, res) => {
+  const settings = getRetailSettings();
+  const taxConfigured = getPaymentSettings().taxRates.length > 0;
+  res.json({
+    orderingEnabled: isRetailOrderingAvailable(settings),
+    shippingConfigured: settings.shippingFee !== null,
+    shippingFee: settings.shippingFee,
+    paymentConfigured: Boolean(stripe),
+    stripeCheckoutEnabled: Boolean(stripe && stripeCheckoutEnabled),
+    taxConfigured
+  });
+});
+
+app.get('/api/my-orders', requireMember, (req, res) => {
+  const orders = fs.existsSync(ordersPath) ? readJson(ordersPath) : [];
+  const customerOrders = orders
+  .filter((order) => String(order.userId || '') === String(req.session.user.id))
+    .map((order) => {
+      normalizeOrder(order);
+      return serializeCustomerOrder(order);
+    });
+  res.json(customerOrders);
+});
+
+app.post('/api/services/quote-requests', rateLimit({
+  windowMs: 60 * 60_000, max: 5, keyPrefix: 'service-quote'
+}), (req, res) => {
+  const body = req.body || {};
+  const customerType = body.customerType;
+  const serviceType = body.serviceType;
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+  const city = typeof body.city === 'string' ? body.city.trim() : '';
+  const postalCode = typeof body.postalCode === 'string' ? body.postalCode.trim().toUpperCase() : '';
+  const details = typeof body.details === 'string' ? body.details.trim() : '';
+  if (!['commercial', 'residential'].includes(customerType)
+    || !['property-management', 'snow-removal', 'both'].includes(serviceType)
+    || !name || name.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
+    || phone.length > 40 || !city || city.length > 80 || postalCode.length > 16
+    || details.length < 10 || details.length > 3000) {
+    return res.status(400).json({ error: 'Provide a customer type, service, valid name and email, property city, and service details (10–3,000 characters).' });
+  }
+  const requests = storageDocumentExists(servicesRequestsPath) ? readJson(servicesRequestsPath) : [];
+  const request = {
+    id: `service-${crypto.randomUUID()}`,
+    customerType,
+    serviceType,
+    name,
+    email,
+    phone,
+    city,
+    postalCode,
+    details,
+    status: 'NEW',
+    createdAt: new Date().toISOString()
+  };
+  requests.unshift(request);
+  writeJson(servicesRequestsPath, requests);
+  res.status(201).json({
+    id: request.id,
+    status: request.status,
+    message: 'Your enquiry was recorded. Service area, availability, and any quote must be confirmed by PHLAPZ Services.'
+  });
+});
+
+app.get('/api/admin/services/quote-requests', (req, res) => {
+  const requests = storageDocumentExists(servicesRequestsPath) ? readJson(servicesRequestsPath) : [];
+  res.json(requests);
+});
+
+app.patch('/api/admin/services/quote-requests/:id', (req, res) => {
+  const allowedStatuses = new Set(['NEW', 'IN_REVIEW', 'CONTACTED', 'CLOSED']);
+  const status = req.body?.status;
+  if (!allowedStatuses.has(status)) {
+    return res.status(400).json({ error: 'Choose a valid enquiry status.' });
+  }
+  const requests = storageDocumentExists(servicesRequestsPath) ? readJson(servicesRequestsPath) : [];
+  const request = requests.find((entry) => entry.id === req.params.id);
+  if (!request) return res.status(404).json({ error: 'Service enquiry not found.' });
+  request.status = status;
+  request.updatedAt = new Date().toISOString();
+  writeJson(servicesRequestsPath, requests);
+  res.json({ id: request.id, status: request.status, updatedAt: request.updatedAt });
+});
+
+app.post('/api/sandwiches/catering-requests', rateLimit({
+  windowMs: 60 * 60_000, max: 5, keyPrefix: 'catering-request'
+}), (req, res) => {
+  const body = req.body || {};
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+  const organization = typeof body.organization === 'string' ? body.organization.trim() : '';
+  const city = typeof body.city === 'string' ? body.city.trim() : '';
+  const quantity = Number(body.quantity);
+  const packagePreference = typeof body.packagePreference === 'string' ? body.packagePreference.trim() : '';
+  const requestedDate = typeof body.requestedDate === 'string' ? body.requestedDate.trim() : '';
+  const details = typeof body.details === 'string' ? body.details.trim() : '';
+  if (!name || name.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254
+    || phone.length > 40 || organization.length > 120 || !city || city.length > 80
+    || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000
+    || packagePreference.length > 160 || requestedDate.length > 80
+    || details.length < 10 || details.length > 3000) {
+    return res.status(400).json({ error: 'Provide valid contact details, a city, an estimated quantity, and event details (10–3,000 characters).' });
+  }
+  const requests = storageDocumentExists(cateringRequestsPath) ? readJson(cateringRequestsPath) : [];
+  const request = {
+    id: `catering-${crypto.randomUUID()}`,
+    name,
+    email,
+    phone,
+    organization,
+    city,
+    quantity,
+    packagePreference,
+    requestedDate,
+    details,
+    status: 'NEW',
+    createdAt: new Date().toISOString()
+  };
+  requests.unshift(request);
+  writeJson(cateringRequestsPath, requests);
+  res.status(201).json({
+    id: request.id,
+    status: request.status,
+    message: 'Your catering enquiry was recorded. This is not a confirmed booking or price quote; the shop will follow up to confirm availability and details.'
+  });
+});
+
+app.get('/api/admin/sandwiches/catering-requests', (req, res) => {
+  const requests = storageDocumentExists(cateringRequestsPath) ? readJson(cateringRequestsPath) : [];
+  res.json(requests);
+});
+
+app.patch('/api/admin/sandwiches/catering-requests/:id', (req, res) => {
+  const allowedStatuses = new Set(['NEW', 'IN_REVIEW', 'CONTACTED', 'CLOSED']);
+  const status = req.body?.status;
+  if (!allowedStatuses.has(status)) {
+    return res.status(400).json({ error: 'Choose a valid catering enquiry status.' });
+  }
+  const requests = storageDocumentExists(cateringRequestsPath) ? readJson(cateringRequestsPath) : [];
+  const request = requests.find((entry) => entry.id === req.params.id);
+  if (!request) return res.status(404).json({ error: 'Catering enquiry not found.' });
+  request.status = status;
+  request.updatedAt = new Date().toISOString();
+  writeJson(cateringRequestsPath, requests);
+  res.json({ id: request.id, status: request.status, updatedAt: request.updatedAt });
+});
+
+app.get('/api/admin/retail-settings', (req, res) => {
+  res.json(getRetailSettings());
+});
+
+app.put('/api/admin/retail-settings', (req, res) => {
+  const acceptingOrders = req.body?.acceptingOrders;
+  const rawShippingFee = req.body?.shippingFee;
+  const shippingFee = rawShippingFee === null || rawShippingFee === '' ? null : Number(rawShippingFee);
+  if (typeof acceptingOrders !== 'boolean'
+    || (shippingFee !== null && (!Number.isFinite(shippingFee) || shippingFee < 0 || shippingFee > 1000
+      || Math.abs(shippingFee * 100 - Math.round(shippingFee * 100)) > 1e-8))
+    || (acceptingOrders && shippingFee === null)) {
+    return res.status(400).json({ error: 'Set order acceptance and a valid shipping fee (or leave checkout disabled until the fee is confirmed).' });
+  }
+  const settings = {
+    acceptingOrders,
+    shippingFee: shippingFee === null ? null : Math.round(shippingFee * 100) / 100
+  };
+  writeJson(retailSettingsPath, settings);
+  res.json({ ...settings, orderingEnabled: isRetailOrderingAvailable(settings) });
 });
 
 app.get('/api/storefront-status', (req, res) => {
@@ -1617,7 +2085,9 @@ app.get('/api/storefront-status', (req, res) => {
     websiteAvailable: true,
     orderingEnabled: isFoodOrderingAvailable(settings),
     pickupEnabled: settings.pickupEnabled,
-    deliveryEnabled: false,
+    deliveryEnabled: settings.deliveryEnabled,
+    deliveryAreas: settings.deliveryAreas,
+    deliveryFeePerItem: settings.deliveryFeePerItem,
     temporarilyClosed: settings.temporarilyClosed,
     minimumLeadMinutes: settings.minimumLeadMinutes,
     timezone: settings.timezone,
@@ -1636,6 +2106,7 @@ app.get('/api/payment-options', (req, res) => {
   res.json({
     stripe: Boolean(stripe),
     orderingEnabled: isFoodOrderingAvailable(),
+    retailOrderingEnabled: isRetailOrderingAvailable(),
     manualMethods: settings.manualMethods.filter((method) => method.active !== false)
       .map(({ id, name }) => ({ id, name }))
   });
@@ -1663,16 +2134,31 @@ app.put('/api/admin/business-settings', (req, res) => {
     }
     hours[day] = { open: interval.open, close: interval.close };
   }
+  const deliveryAreas = Array.isArray(body.deliveryAreas)
+    ? body.deliveryAreas.map((area) => typeof area === 'string' ? area.trim() : '') : [];
+  const deliveryAreaKeys = deliveryAreas.map((area) => area.toLowerCase());
+  const rawDeliveryFee = body.deliveryFeePerItem;
+  const deliveryFeePerItem = rawDeliveryFee === null || rawDeliveryFee === undefined || rawDeliveryFee === ''
+    ? null : Number(rawDeliveryFee);
   if (typeof body.acceptingOrders !== 'boolean' || typeof body.temporarilyClosed !== 'boolean'
-    || typeof body.pickupEnabled !== 'boolean' || !Number.isInteger(body.minimumLeadMinutes)
-    || body.minimumLeadMinutes < 0 || body.minimumLeadMinutes > 1440) {
-    return res.status(400).json({ error: 'Order acceptance, pickup availability, closure status, and lead time must be valid.' });
+    || typeof body.pickupEnabled !== 'boolean' || typeof body.deliveryEnabled !== 'boolean'
+    || !Number.isInteger(body.minimumLeadMinutes)
+    || body.minimumLeadMinutes < 0 || body.minimumLeadMinutes > 1440
+    || (deliveryFeePerItem !== null && (!Number.isFinite(deliveryFeePerItem)
+      || deliveryFeePerItem < 0 || deliveryFeePerItem > 1000))
+    || deliveryAreas.length > 20 || deliveryAreas.some((area) => !/^[a-z][a-z .'-]{0,59}$/i.test(area))
+    || new Set(deliveryAreaKeys).size !== deliveryAreaKeys.length
+    || (body.deliveryEnabled && (deliveryAreas.length === 0 || deliveryFeePerItem === null))
+    || (body.acceptingOrders && !body.pickupEnabled && !body.deliveryEnabled)) {
+    return res.status(400).json({ error: 'Order acceptance, fulfillment options, delivery areas, fee, and kitchen hours must be valid.' });
   }
   const settings = {
     acceptingOrders: body.acceptingOrders,
     temporarilyClosed: body.temporarilyClosed,
     pickupEnabled: body.pickupEnabled,
-    deliveryEnabled: false,
+    deliveryEnabled: body.deliveryEnabled,
+    deliveryAreas,
+    deliveryFeePerItem: deliveryFeePerItem === null ? null : Math.round(deliveryFeePerItem * 100) / 100,
     timezone: 'America/Toronto',
     minimumLeadMinutes: body.minimumLeadMinutes,
     hours
@@ -1693,8 +2179,12 @@ app.post('/api/create-checkout-session', async (req, res) => {
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(idempotencyKey)) {
     return res.status(400).json({ error: 'A valid checkout request ID is required.' });
   }
-  if (paymentMethod === 'stripe' && !stripe) {
-    return res.status(400).json({ error: 'Stripe is not configured yet. Choose another available payment method or contact the store.' });
+  if (paymentMethod === 'stripe' && (!stripe || !stripeCheckoutEnabled)) {
+    return res.status(503).json({
+      error: stripe
+        ? 'Stripe checkout is disabled until the business approves payment testing and launch.'
+        : 'Stripe is not configured yet. Choose another available payment method or contact the store.'
+    });
   }
   try {
     const result = await runSerializedStoreWork(async () => {
@@ -1725,15 +2215,24 @@ app.post('/api/create-checkout-session', async (req, res) => {
         requestedLines.push({ id: item.id, quantity, customizationIds: [...customizationIds].sort() });
       }
 
-      const productMap = new Map(products.map((product) => [product.id, product]));
+      const productMap = new Map(products
+        .filter((product) => !unverifiedSeedSandwichIds.has(String(product.id)))
+        .map((product) => [product.id, product]));
       const normalizedItems = [];
       let containsOnlyFood = true;
+      let containsFood = false;
+      let containsRetail = false;
       for (const line of requestedLines) {
         const product = productMap.get(line.id);
         if (!product || product.published === false) {
           return { error: 'A product in your cart is no longer available.', status: 400 };
         }
-        if (!foodCategories.has(product.category)) containsOnlyFood = false;
+        if (foodCategories.has(product.category)) {
+          containsFood = true;
+        } else {
+          containsOnlyFood = false;
+          containsRetail = true;
+        }
         const customizations = line.customizationIds.map((id) =>
           (product.customizations || []).find((option) => option.id === id));
         if (customizations.some((option) => !option)) {
@@ -1761,12 +2260,19 @@ app.post('/api/create-checkout-session', async (req, res) => {
           }))
         });
       }
+      if (containsFood && containsRetail) {
+        return { error: 'Place restaurant and Private Shop products in separate checkouts.', status: 400 };
+      }
       if (!sessionUser && !containsOnlyFood) {
         return { error: 'Please sign in before ordering non-menu products.', status: 401 };
       }
       const businessSettings = containsOnlyFood ? getBusinessSettings() : null;
       if (containsOnlyFood && !isFoodOrderingAvailable(businessSettings)) {
         return { error: 'Online food ordering is not open yet. Please check back soon.', status: 503 };
+      }
+      const retailSettings = containsRetail ? getRetailSettings() : null;
+      if (containsRetail && !isRetailOrderingAvailable(retailSettings)) {
+        return { error: 'Private Shop checkout is not enabled. The store must configure shipping, Stripe, tax rates, and order acceptance first.', status: 503 };
       }
 
       const contact = req.body?.contact || {};
@@ -1777,10 +2283,24 @@ app.post('/api/create-checkout-session', async (req, res) => {
         return { error: 'Enter your name and a valid email address.', status: 400 };
       }
       const isFoodOrder = normalizedItems.every((item) => foodCategories.has(productMap.get(item.id)?.category));
+      const fulfillmentMethod = isFoodOrder
+        ? String(contact.fulfillmentMethod || (contact.pickupTime ? 'pickup' : 'delivery'))
+        : 'delivery';
+      if (isFoodOrder && !['pickup', 'delivery'].includes(fulfillmentMethod)) {
+        return { error: 'Choose pickup or delivery.', status: 400 };
+      }
+      const isDelivery = fulfillmentMethod === 'delivery';
       const pickupTime = String(contact.pickupTime || '').trim();
-      if (isFoodOrder && (!pickupTime || pickupTime.length > 80
-        || !isValidPickupSlot(pickupTime, businessSettings))) {
+      if (isFoodOrder && !isDelivery
+        && (!businessSettings.pickupEnabled || !pickupTime || pickupTime.length > 80
+          || !isValidPickupSlot(pickupTime, businessSettings))) {
         return { error: 'Choose a future pickup time within the kitchen’s published hours.', status: 400 };
+      }
+      if (isFoodOrder && isDelivery && !businessSettings.deliveryEnabled) {
+        return { error: 'Delivery is not available right now. Choose pickup or check back later.', status: 400 };
+      }
+      if (isFoodOrder && isDelivery && !isWithinDeliveryHours(businessSettings)) {
+        return { error: 'Delivery is only available during the kitchen’s posted hours.', status: 400 };
       }
       const notes = String(contact.notes || '').trim();
       if (notes.length > 1000) {
@@ -1788,30 +2308,55 @@ app.post('/api/create-checkout-session', async (req, res) => {
       }
       const address = {
         street: typeof contact.street === 'string' ? contact.street.trim() : '',
+        unit: typeof contact.unit === 'string' ? contact.unit.trim() : '',
         city: typeof contact.city === 'string' ? contact.city.trim() : '',
         province: typeof contact.province === 'string' ? contact.province.trim().toUpperCase() : '',
         postalCode: typeof contact.postalCode === 'string' ? contact.postalCode.trim().toUpperCase() : '',
         country: typeof contact.country === 'string' ? contact.country.trim().toUpperCase() : ''
       };
-      if (!isFoodOrder && (Object.values(address).some((value) => value.length > 120)
+      const addressRequired = isDelivery || !isFoodOrder;
+      if (addressRequired && (Object.values(address).some((value) => value.length > 120)
         || !address.street || !address.city || !/^[A-Z]{2}$/.test(address.province)
         || !/^[A-Z]{2}$/.test(address.country) || !address.postalCode || address.postalCode.length > 16)) {
         return { error: 'Enter a valid street, city, province or region, postal code, and country.', status: 400 };
       }
+      if (isFoodOrder && isDelivery) {
+        const validPostalCode = /^[A-Z]\d[A-Z][ -]?\d[A-Z]\d$/i.test(address.postalCode);
+        const deliveryCityAllowed = businessSettings.deliveryAreas.some((area) =>
+          area.toLowerCase() === address.city.toLowerCase());
+        if (address.province !== 'ON' || address.country !== 'CA' || !validPostalCode
+          || !deliveryCityAllowed || !address.street
+          || String(contact.phone || '').trim().length < 7
+          || String(contact.phone || '').trim().length > 40) {
+          return {
+            error: `Enter a valid Ontario address and phone number in ${businessSettings.deliveryAreas.join(' or ')}.`,
+            status: 400
+          };
+        }
+      }
       const taxJurisdiction = isFoodOrder
-        ? String(process.env.STORE_TAX_JURISDICTION || 'CA-ON').toUpperCase()
+        ? (isDelivery ? `${address.country}-${address.province}` : String(process.env.STORE_TAX_JURISDICTION || 'CA-ON').toUpperCase())
         : `${address.country}-${address.province}`;
       const [taxCountry, taxProvince] = taxJurisdiction.split('-');
-      const totals = getOrderTotals(normalizedItems, taxProvince, paymentSettings, taxCountry);
+      const deliveryTime = isFoodOrder && isDelivery ? 'ASAP' : '';
+      const deliveryQuantity = normalizedItems.reduce((sum, item) =>
+        sum + (['Signature Sandwiches', 'Loaded Sandwiches'].includes(productMap.get(item.id)?.category)
+          ? item.quantity : 0), 0);
+      const shipping = isFoodOrder
+        ? (isDelivery ? deliveryQuantity * businessSettings.deliveryFeePerItem : 0)
+        : retailSettings.shippingFee;
+      const totals = getOrderTotals(normalizedItems, taxProvince, paymentSettings, taxCountry, shipping);
       if (totals.error) return { error: totals.error, status: 409 };
       const fingerprint = crypto.createHash('sha256').update(JSON.stringify({
         paymentMethod,
+        fulfillmentMethod,
         items: requestedLines.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
         address,
         phone: String(contact.phone || '').trim(),
         customerName,
         customerEmail,
         pickupTime,
+        deliveryTime,
         notes
       })).digest('hex');
       const existingOrder = orders.find((order) => order.checkoutRequestId === idempotencyKey
@@ -1853,9 +2398,11 @@ app.post('/api/create-checkout-session', async (req, res) => {
         customerName,
         customerEmail,
         phone: String(contact.phone || '').trim().slice(0, 40),
-        address: isFoodOrder ? null : address,
-        fulfillmentMethod: isFoodOrder ? 'pickup' : 'delivery',
+        address: isFoodOrder && !isDelivery ? null : address,
+        fulfillmentMethod,
+        division: isFoodOrder ? 'restaurant' : 'retail',
         pickupTime: pickupTime.slice(0, 80),
+        deliveryTime,
         customerNotes: notes,
         salesChannel: isFoodOrder ? 'website' : 'retail',
         ...totals,
@@ -1968,6 +2515,16 @@ app.post('/api/stripe/webhook', async (req, res) => {
   if (!supportedEvents.includes(event.type)) return res.json({ received: true });
 
   try {
+    if (postgresStore) {
+      const context = storageContext.getStore();
+      context.access = await postgresStore.configureAccessContext(context.client, {
+        accessMode: { verifiedWebhook: true }
+      });
+      context.documents = await postgresStore.loadDocuments(context.client, context.access);
+      context.original = new Map([...context.documents]
+        .map(([key, value]) => [key, JSON.stringify(value)]));
+    }
+
     const result = await enqueueStripeWebhook(async () => {
       const orders = readJson(ordersPath);
       if (event.type.startsWith('refund.')) {
@@ -2253,6 +2810,115 @@ app.delete('/api/admin/products/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+app.get('/api/division-admin/:division/products', requireDivisionAccess, (req, res) => {
+  const products = readJson(productsPath)
+    .filter((product) => getProductDivision(product) === req.params.division)
+    .map(({ stockAdjustmentEvents, stockReleaseEvents, ...product }) => product);
+  res.json(products);
+});
+
+app.patch('/api/division-admin/:division/products/:id', requireDivisionAccess, (req, res) => {
+  if (req.divisionRole !== 'admin') {
+    return res.status(403).json({ error: 'Division administrator access is required to edit products.' });
+  }
+  const body = req.body || {};
+  const keys = Object.keys(body);
+  if (!keys.length || keys.some((key) => !['price', 'stock', 'published'].includes(key))
+    || (body.published !== undefined && typeof body.published !== 'boolean')) {
+    return res.status(400).json({ error: 'Only price, stock, and publish status can be updated here.' });
+  }
+  const products = readJson(productsPath);
+  const product = products.find((entry) => entry.id === req.params.id
+    && getProductDivision(entry) === req.params.division);
+  if (!product) return res.status(404).json({ error: 'Product not found in this division.' });
+
+  const price = body.price === undefined ? product.price
+    : body.price === null || body.price === '' ? null : Number(body.price);
+  const stock = body.stock === undefined ? product.stock
+    : body.stock === null || body.stock === '' ? null : Number(body.stock);
+  const published = body.published === undefined ? product.published !== false : body.published;
+  if ((price !== null && (!Number.isFinite(price) || price < 0 || price > 1_000_000
+    || Math.abs(price * 100 - Math.round(price * 100)) > 1e-8))
+    || (stock !== null && (!Number.isInteger(stock) || stock < 0))
+    || (published && (price === null || stock === null))) {
+    return res.status(400).json({ error: 'Published products require a valid price and whole-number stock quantity.' });
+  }
+
+  product.price = price;
+  product.stock = stock;
+  product.published = published;
+  writeJson(productsPath, products);
+  res.json({ id: product.id, price: product.price, stock: product.stock, published: product.published });
+});
+
+app.get('/api/division-admin/:division/orders', requireDivisionAccess, (req, res) => {
+  if (req.params.division === 'services') return res.json([]);
+  const orders = readJson(ordersPath)
+    .filter((order) => getOrderDivision(order) === req.params.division);
+  res.json(req.divisionRole === 'staff' ? orders.map(serializeDivisionStaffOrder) : orders);
+});
+
+app.patch('/api/division-admin/:division/orders/:id/fulfillment', requireDivisionAccess, (req, res) => {
+  const { status } = req.body || {};
+  if (!['PROCESSING', 'SHIPPED', 'COMPLETED'].includes(status)) {
+    return res.status(400).json({ error: 'Choose a valid fulfillment status.' });
+  }
+  const orders = readJson(ordersPath);
+  const order = orders.find((entry) => entry.id === req.params.id
+    && getOrderDivision(entry) === req.params.division);
+  if (!order) return res.status(404).json({ error: 'Order not found in this division.' });
+
+  normalizeOrder(order);
+  if (order.paymentStatus !== 'PAID' || order.orderStatus !== 'CONFIRMED') {
+    return res.status(409).json({ error: 'Only confirmed, paid orders can be processed.' });
+  }
+  const allowedTransitions = {
+    NOT_STARTED: ['PROCESSING'],
+    PROCESSING: ['SHIPPED', 'COMPLETED'],
+    SHIPPED: ['COMPLETED'],
+    COMPLETED: []
+  };
+  if (!allowedTransitions[order.fulfillmentStatus]?.includes(status)) {
+    return res.status(409).json({ error: 'That fulfillment status transition is not allowed.' });
+  }
+
+  order.fulfillmentStatus = status;
+  addOrderHistory(order, 'division_fulfillment_updated', req.session.user.id, status);
+  writeJson(ordersPath, orders);
+  res.json({
+    id: order.id,
+    division: order.division,
+    fulfillmentStatus: order.fulfillmentStatus
+  });
+});
+
+app.get('/api/division-admin/:division/enquiries', requireDivisionAccess, (req, res) => {
+  if (req.params.division === 'services') {
+    return res.json(storageDocumentExists(servicesRequestsPath) ? readJson(servicesRequestsPath) : []);
+  }
+  if (req.params.division === 'sandwich-shop') {
+    return res.json(storageDocumentExists(cateringRequestsPath) ? readJson(cateringRequestsPath) : []);
+  }
+  res.json([]);
+});
+
+app.patch('/api/division-admin/:division/enquiries/:id', requireDivisionAccess, (req, res) => {
+  const status = req.body?.status;
+  if (!['NEW', 'IN_REVIEW', 'CONTACTED', 'CLOSED'].includes(status)) {
+    return res.status(400).json({ error: 'Choose a valid enquiry status.' });
+  }
+  const requestsPath = req.params.division === 'services' ? servicesRequestsPath
+    : req.params.division === 'sandwich-shop' ? cateringRequestsPath : null;
+  if (!requestsPath) return res.status(404).json({ error: 'Enquiry not found in this division.' });
+  const requests = storageDocumentExists(requestsPath) ? readJson(requestsPath) : [];
+  const request = requests.find((entry) => entry.id === req.params.id);
+  if (!request) return res.status(404).json({ error: 'Enquiry not found in this division.' });
+  request.status = status;
+  request.updatedAt = new Date().toISOString();
+  writeJson(requestsPath, requests);
+  res.json({ id: request.id, status: request.status, updatedAt: request.updatedAt });
+});
+
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
 });
@@ -2279,14 +2945,34 @@ app.use((error, req, res, next) => {
 });
 
 async function startServer() {
-  await initializeUsersFile();
-  await migratePlaintextPasswords();
-  getPaymentSettings();
-  const orders = fs.existsSync(ordersPath) ? readJson(ordersPath) : [];
-  const originalOrders = JSON.stringify(orders);
-  orders.forEach(normalizeOrder);
-  if (JSON.stringify(orders) !== originalOrders) writeJson(ordersPath, orders);
-  dummyPasswordHash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+  if (postgresStore) {
+    await postgresStore.migrate();
+  }
+  const initializationContext = postgresStore
+    ? await postgresStore.beginRequest({ write: true, accessMode: { bootstrap: true } })
+    : null;
+  const initialize = async () => {
+    ensureSnowblowerDraft();
+    await initializeUsersFile();
+    await migratePlaintextPasswords();
+    getPaymentSettings();
+    const orders = fs.existsSync(ordersPath) ? readJson(ordersPath) : [];
+    const originalOrders = JSON.stringify(orders);
+    orders.forEach(normalizeOrder);
+    if (JSON.stringify(orders) !== originalOrders) writeJson(ordersPath, orders);
+    dummyPasswordHash = await hashPassword(crypto.randomBytes(32).toString('hex'));
+  };
+  try {
+    if (initializationContext) {
+      await storageContext.run(initializationContext, initialize);
+      await postgresStore.commit(initializationContext);
+    } else {
+      await initialize();
+    }
+  } catch (error) {
+    if (initializationContext) await postgresStore.rollback(initializationContext);
+    throw error;
+  }
   app.listen(PORT, () => {
     console.log(`Private storefront running at http://localhost:${PORT}`);
   });
@@ -2294,5 +2980,8 @@ async function startServer() {
 
 startServer().catch((error) => {
   console.error('[Startup] Storefront initialization failed:', error.message);
-  process.exitCode = 1;
+  const closeStore = postgresStore ? postgresStore.close() : Promise.resolve();
+  closeStore.finally(() => {
+    process.exitCode = 1;
+  });
 });
