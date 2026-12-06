@@ -263,7 +263,18 @@ EXCEPTION WHEN duplicate_object THEN
 END
 $$;
 
-ALTER ROLE phlapz_runtime NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS;
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'phlapz_runtime' AND (rolsuper OR rolbypassrls)
+  ) THEN
+    RAISE EXCEPTION 'phlapz_runtime must not be a superuser or bypass row-level security';
+  END IF;
+END
+$$;
+
+ALTER ROLE phlapz_runtime NOLOGIN NOINHERIT;
 GRANT phlapz_runtime TO CURRENT_USER;
 GRANT USAGE ON SCHEMA public TO phlapz_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE
