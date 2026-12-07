@@ -1068,7 +1068,9 @@ app.get('/api/health', (req, res) => {
 async function sendOrderNotification(orders, order, eventKey) {
   const messages = {
     received: 'We received your order. The store owner will review it before confirming.',
-    stripe_paid: 'Thank you for ordering sandwiches from PHLAPZ! Your Stripe payment is confirmed. We have received your order details and will follow up with delivery updates.',
+    stripe_paid: order.division === 'restaurant' && order.orderStatus === 'CONFIRMED'
+      ? 'Your Stripe payment and food order are confirmed. We will follow up with order updates.'
+      : 'Your Stripe payment is confirmed. Your order is awaiting store review.',
     stripe_paid_closed: 'A Stripe payment was received after this order was closed. The store owner will review the payment and refund if appropriate.',
     confirmed: 'Your order has been approved by the store owner.',
     rejected: 'The store owner has rejected your order. Contact support if you have questions.',
@@ -2366,6 +2368,9 @@ app.post('/api/create-checkout-session', async (req, res) => {
             return { order: serializeCustomerOrder(existingOrder), url: checkoutSession.url };
           }
         }
+        if (existingOrder.paymentMethod === 'stripe') {
+          return { error: 'This checkout has already been processed or expired. Check your email or contact the store before placing another order.', status: 409 };
+        }
         return {
           order: serializeCustomerOrder(existingOrder),
           manual: existingOrder.paymentMethod !== 'stripe',
@@ -2657,6 +2662,11 @@ app.post('/api/stripe/webhook', async (req, res) => {
       order.paymentStatus = 'PAID';
       order.processedStripeEventIds.push(event.id);
       addOrderHistory(order, 'stripe_payment_verified', 'stripe', checkoutSession.id);
+      if (order.division === 'restaurant' && order.orderStatus === 'PENDING_CONFIRMATION') {
+        order.orderStatus = 'CONFIRMED';
+        order.status = order.orderStatus;
+        addOrderHistory(order, 'order_confirmed', 'stripe', 'Automatically confirmed after verified payment.');
+      }
       writeJson(productsPath, products);
       writeJson(ordersPath, orders);
 

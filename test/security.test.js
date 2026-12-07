@@ -182,6 +182,92 @@ after(async () => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
+test('verified food payments confirm only open orders with reserved inventory', async () => {
+  const originalOrders = fs.readFileSync(ordersFile, 'utf8');
+  const originalProducts = fs.readFileSync(productsFile, 'utf8');
+  const makeOrder = (id, overrides = {}) => ({
+    id,
+    stripeSessionId: `cs_test_${id}`,
+    division: 'restaurant',
+    customerEmail: 'buyer@example.test',
+    amount: 8,
+    paymentMethod: 'stripe',
+    orderStatus: 'PENDING_CONFIRMATION',
+    status: 'PENDING_CONFIRMATION',
+    paymentStatus: 'PENDING',
+    fulfillmentStatus: 'NOT_STARTED',
+    inventoryReserved: true,
+    items: [{ id: 'published-food-item', name: 'Test sandwich', price: 8, quantity: 1 }],
+    history: [],
+    ...overrides
+  });
+  const orders = [
+    makeOrder('food'),
+    makeOrder('retail', { division: 'retail' }),
+    makeOrder('unpaid'),
+    makeOrder('closed', { orderStatus: 'CANCELLED', status: 'CANCELLED' }),
+    makeOrder('shortage', { inventoryReserved: false, items: [{ id: 'missing-product', quantity: 1 }] }),
+    makeOrder('mismatch'),
+    makeOrder('expired')
+  ];
+  const readOrder = (id) => JSON.parse(fs.readFileSync(ordersFile, 'utf8')).find((order) => order.id === id);
+  const sendEvent = async (id, overrides = {}) => {
+    const event = {
+      id: overrides.eventId || `evt_test_${id}`,
+      type: overrides.type || 'checkout.session.completed',
+      data: { object: {
+        id: `cs_test_${id}`,
+        mode: 'payment',
+        payment_status: overrides.paymentStatus || 'paid',
+        currency: 'cad',
+        amount_total: overrides.amountTotal === undefined ? 800 : overrides.amountTotal,
+        metadata: { orderId: id }
+      } }
+    };
+    const payload = JSON.stringify(event);
+    const signature = stripe.webhooks.generateTestHeaderString({ payload, secret: webhookSecret });
+    const response = await fetch(`http://127.0.0.1:${port}/api/stripe/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'stripe-signature': signature },
+      body: payload
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  try {
+    fs.writeFileSync(ordersFile, JSON.stringify(orders));
+    assert.equal((await sendEvent('unpaid', { paymentStatus: 'unpaid' })).status, 200);
+    assert.equal(readOrder('unpaid').paymentStatus, 'PENDING');
+    assert.equal(readOrder('unpaid').orderStatus, 'PENDING_CONFIRMATION');
+    assert.equal((await sendEvent('mismatch', { amountTotal: 801 })).status, 500);
+    assert.equal(readOrder('mismatch').paymentStatus, 'PENDING');
+    assert.equal(readOrder('mismatch').orderStatus, 'PENDING_CONFIRMATION');
+    assert.equal((await sendEvent('food')).status, 200);
+    assert.equal((await sendEvent('food')).body.duplicate, true);
+    assert.equal((await sendEvent('food', {
+      eventId: 'evt_test_food_async',
+      type: 'checkout.session.async_payment_succeeded'
+    })).body.duplicate, true);
+    const paidFood = readOrder('food');
+    assert.equal(paidFood.paymentStatus, 'PAID');
+    assert.equal(paidFood.orderStatus, 'CONFIRMED');
+    assert.equal(paidFood.status, 'CONFIRMED');
+    assert.equal(paidFood.history.filter((entry) => entry.action === 'order_confirmed').length, 1);
+    assert.equal((await sendEvent('retail')).status, 200);
+    assert.equal(readOrder('retail').orderStatus, 'PENDING_CONFIRMATION');
+    assert.equal((await sendEvent('closed')).body.closedOrderPayment, true);
+    assert.equal(readOrder('closed').orderStatus, 'CANCELLED');
+    assert.equal((await sendEvent('shortage')).body.inventoryAttention, true);
+    assert.equal(readOrder('shortage').orderStatus, 'PENDING_CONFIRMATION');
+    assert.equal(readOrder('shortage').paymentStatus, 'PAID');
+    assert.equal((await sendEvent('expired', { type: 'checkout.session.expired' })).status, 200);
+    assert.equal(readOrder('expired').paymentStatus, 'FAILED');
+    assert.equal(readOrder('expired').orderStatus, 'PENDING_CONFIRMATION');
+  } finally {
+    fs.writeFileSync(ordersFile, originalOrders);
+    fs.writeFileSync(productsFile, originalProducts);
+  }
+});
+
 test('hashes legacy credentials, persists sessions, restricts CEO access, resets passwords, and deduplicates Stripe events', async () => {
   let users = JSON.parse(fs.readFileSync(usersFile, 'utf8'));
   assert.equal(users.length, 2);

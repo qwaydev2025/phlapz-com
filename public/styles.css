@@ -1708,6 +1708,14 @@ main {
 .app-notice.error {
   border-color: #ff7d5b;
 }
+.checkout-return {
+  margin: 1rem auto;
+  padding: 1rem;
+  width: min(60rem, calc(100% - 2rem));
+  background: #f3f5f6;
+  color: #17212a;
+}
+.checkout-return a { display: inline-block; margin-left: .5rem; font-weight: 700; text-decoration: underline; }
 .site-footer p,
 .site-footer small {
   margin: 0;
