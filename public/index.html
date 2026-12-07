@@ -67,6 +67,11 @@
       </div>
     </header>
 
+    <div id="stripeCheckoutReturn" class="checkout-return hidden" role="status">
+      <span id="stripeCheckoutReturnMessage"></span>
+      <a id="stripeCheckoutResume" class="hidden">Return to secure checkout</a>
+    </div>
+
     <main id="mainContent">
       <section id="homeSection" class="home-shell hidden">
         <div class="parent-hero">
@@ -571,7 +576,7 @@
               </div>
               <button class="primary-button wide" id="checkoutButton">Pay with Stripe</button>
               <div id="orderResult" class="order-result hidden" role="status" aria-live="polite"></div>
-              <p class="product-description">Payment verification and owner approval are tracked separately.</p>
+              <p class="product-description">Order status is updated after payment is verified.</p>
             </aside>
           </div>
         </div>

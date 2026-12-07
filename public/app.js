@@ -136,6 +136,33 @@ const retailSort = document.querySelector('#retailSort');
 const retailProductDetail = document.querySelector('#retailProductDetail');
 const retailDetailContent = document.querySelector('#retailDetailContent');
 const cartStorageKey = isRetailPage ? 'phlapz.retail.cart' : 'phlapz.restaurant.cart';
+const stripeCheckoutUrlKey = isRetailPage ? 'phlapz.retail.stripeCheckoutUrl' : 'phlapz.restaurant.stripeCheckoutUrl';
+
+if (isRestaurantPage || isRetailPage) {
+  const checkoutReturn = new URLSearchParams(window.location.search).get('checkout');
+  const returnMessage = document.querySelector('#stripeCheckoutReturnMessage');
+  const resumeLink = document.querySelector('#stripeCheckoutResume');
+  if (checkoutReturn === 'cancelled') {
+    returnMessage.textContent = 'Checkout was not completed. Return to Stripe to retry, or contact the store for help.';
+    const savedUrl = sessionStorage.getItem(stripeCheckoutUrlKey);
+    if (savedUrl) {
+      try {
+        const url = new URL(savedUrl);
+        if (url.protocol === 'https:' && url.hostname === 'checkout.stripe.com') {
+          resumeLink.href = url.href;
+          resumeLink.classList.remove('hidden');
+        }
+      } catch (error) {
+        console.warn('[Checkout] Saved checkout URL is invalid:', error.message);
+      }
+    }
+    document.querySelector('#stripeCheckoutReturn').classList.remove('hidden');
+  } else if (checkoutReturn === 'success') {
+    sessionStorage.removeItem(stripeCheckoutUrlKey);
+    returnMessage.textContent = 'You returned from Stripe. Payment and order confirmation are being verified; check your email for updates.';
+    document.querySelector('#stripeCheckoutReturn').classList.remove('hidden');
+  }
+}
 
 let noticeTimer;
 let cartPersistenceWarningShown = false;
@@ -2498,7 +2525,7 @@ document.querySelector('#checkoutButton').addEventListener('click', async () => 
     }
 
     if (result.url) {
-      resetCheckoutRequestId();
+      sessionStorage.setItem(stripeCheckoutUrlKey, result.url);
       window.location.href = result.url;
       return;
     }
