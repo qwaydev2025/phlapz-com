@@ -1716,6 +1716,15 @@ main {
   color: #17212a;
 }
 .checkout-return a { display: inline-block; margin-left: .5rem; font-weight: 700; text-decoration: underline; }
+.restaurant-checkout-policy { display: none; }
+.restaurant-page .restaurant-checkout-policy { display: block; font-size: .9rem; line-height: 1.5; }
+.restaurant-checkout-policy a { text-decoration: underline; }
+.policy-header { position: relative; z-index: 1; padding: 1.25rem 5%; background: #111820; color: #fff; font-weight: 700; }
+.policy-content { max-width: 860px; margin: 2rem auto; padding: 2rem; background: #fffdf9; line-height: 1.6; }
+.policy-content h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.1; }
+.policy-content h2 { margin-top: 2rem; }
+.policy-content h3 { margin-bottom: .3rem; }
+.policy-content a { color: #693b00; text-decoration: underline; }
 .site-footer p,
 .site-footer small {
   margin: 0;
