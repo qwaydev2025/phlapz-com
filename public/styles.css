@@ -2939,6 +2939,8 @@ main {
 .restaurant-page .product-description { color: #66717a; font-size: .81rem; line-height: 1.65; }
 .restaurant-page .stock-pill { font-size: .65rem; }
 .restaurant-page .product-card button { width: 100%; margin-top: 16px; }
+.restaurant-page .cart-feedback { margin: 10px 0 0; color: #27353d; font-size: .85rem; line-height: 1.4; }
+.restaurant-page .view-cart-link { display: inline-block; color: #873518; font-weight: 700; text-decoration: underline; }
 .restaurant-page .featured-badge { display: inline-block; margin-top: 12px; padding: 5px 8px; background: #fff0e9; color: #b83c14; font-size: .61rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .restaurant-page .featured-grid:empty { display: none; }
 .restaurant-page .menu-empty-state { display: flex; gap: 14px; align-items: center; }
@@ -4012,8 +4014,8 @@ main {
   .service-offering-grid,
   .retail-page .retail-detail-layout { grid-template-columns: 1fr; }
   @media (max-width: 420px) {
-    .restaurant-page .cart-button > span:first-child,
     .retail-page .cart-button > span:first-child { display: none; }
+    .restaurant-page .cart-button > span:first-child { display: inline; }
     .restaurant-page .account-strip,
     .retail-page .account-strip,
     .services-page .account-strip { min-width: 0; }

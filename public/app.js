@@ -421,6 +421,17 @@ function renderProducts() {
       }
       resetCheckoutRequestId();
       renderCart();
+      if (isRestaurantPage) {
+        button.closest('.product-card').querySelector('.cart-feedback').classList.remove('hidden');
+        showNotice(`${product.name} added to your cart.`);
+      }
+    });
+  });
+
+  document.querySelectorAll('#productGrid .view-cart-link, #featuredProductGrid .view-cart-link').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      cartButton.click();
     });
   });
 }
@@ -484,6 +495,7 @@ function renderProductCards(products) {
             ? `<p class="customization-preview" data-customization-preview aria-live="polite"></p>` : ''}
           ${stockLabel ? `<div class="stock-row">${stockLabel}</div>` : ''}
           <button data-product-id="${escapeHtml(product.id)}" class="add-to-cart"${stock === null || stock <= 0 || !canOrder ? ' disabled' : ''}>${buttonLabel}</button>
+          ${isRestaurantPage ? '<p class="cart-feedback hidden" role="status">Added to cart. <a class="view-cart-link" href="#checkout">View cart / checkout</a></p>' : ''}
         </div>
       </article>
     `;
