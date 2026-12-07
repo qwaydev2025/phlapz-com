@@ -4016,6 +4016,10 @@ main {
   @media (max-width: 420px) {
     .retail-page .cart-button > span:first-child { display: none; }
     .restaurant-page .cart-button > span:first-child { display: inline; }
+    .restaurant-page .topbar { gap: 6px; padding-inline: 10px; }
+    .restaurant-page .brand-name { font-size: 1.15rem; }
+    .restaurant-page #logoutButton { font-size: .75rem; padding: 8px 6px; }
+    .restaurant-page .cart-button { gap: 4px; padding: 8px 6px; }
     .restaurant-page .account-strip,
     .retail-page .account-strip,
     .services-page .account-strip { min-width: 0; }
