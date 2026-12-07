@@ -153,7 +153,7 @@ if (isRestaurantPage || isRetailPage) {
           resumeLink.classList.remove('hidden');
         }
       } catch (error) {
-        console.warn('[Checkout] Saved checkout URL is invalid:', error.message);
+        console.warn('[Checkout] Saved checkout URL is invalid.');
       }
     }
     document.querySelector('#stripeCheckoutReturn').classList.remove('hidden');

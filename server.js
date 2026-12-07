@@ -1069,7 +1069,7 @@ async function sendOrderNotification(orders, order, eventKey) {
   const messages = {
     received: 'We received your order. The store owner will review it before confirming.',
     stripe_paid: order.division === 'restaurant' && order.orderStatus === 'CONFIRMED'
-      ? 'Your Stripe payment and food order are confirmed. We will follow up with delivery updates.'
+      ? 'Your Stripe payment and food order are confirmed. We will follow up with order updates.'
       : 'Your Stripe payment is confirmed. Your order is awaiting store review.',
     stripe_paid_closed: 'A Stripe payment was received after this order was closed. The store owner will review the payment and refund if appropriate.',
     confirmed: 'Your order has been approved by the store owner.',
