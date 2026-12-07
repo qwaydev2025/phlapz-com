@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Explore opportunities with PHLAPZ and submit an application." />
+    <title>Careers | PHLAPZ</title>
+    <link rel="canonical" href="https://www.phlapz.com/careers" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/careers.css" />
+    <script src="/careers.js" defer></script>
+  </head>
+  <body class="careers-page">
+    <a class="skip-link" href="#mainContent">Skip to content</a>
+    <header class="careers-header">
+      <a class="careers-brand" href="/">PHLAP<span>Z</span>.COM</a>
+      <nav aria-label="Main navigation">
+        <a href="/">Home</a>
+        <a href="/services">Services</a>
+        <a href="/Sandwiches">Sandwich Shop</a>
+        <a href="#apply">Apply</a>
+      </nav>
+    </header>
+    <main id="mainContent">
+      <section class="careers-hero">
+        <p class="eyebrow">BUILD WHAT'S NEXT WITH US</p>
+        <h1>Make your next<br /><span>move with PHLAPZ.</span></h1>
+        <p>Interested in joining our team? Tell us about yourself and share your resume and cover letter. We'll contact you if there is a suitable opportunity.</p>
+        <a class="primary-button" href="#apply">Apply now <span aria-hidden="true">↓</span></a>
+      </section>
+      <section class="careers-application" id="apply" aria-labelledby="applyHeading">
+        <div>
+          <p class="eyebrow">YOUR NEXT OPPORTUNITY</p>
+          <h2 id="applyHeading">Let's get<br /><span>to know you.</span></h2>
+          <p>Leave your contact details and the type of work you're interested in. Submitting an application does not guarantee a callback or employment.</p>
+          <p>Applications are accessible to website administrators. They are removed from the live system after 90 days; deletion may be delayed during an outage. Backups may be retained separately.</p>
+        </div>
+        <form id="careerForm" class="career-form">
+          <div class="field-group">
+            <label for="careerName">Full name</label>
+            <input id="careerName" name="name" autocomplete="name" maxlength="120" required />
+          </div>
+          <div class="field-group">
+            <label for="careerEmail">Email</label>
+            <input id="careerEmail" name="email" type="email" autocomplete="email" maxlength="254" required />
+          </div>
+          <div class="field-group">
+            <label for="careerPhone">Phone for callback</label>
+            <input id="careerPhone" name="phone" type="tel" autocomplete="tel" maxlength="40" required />
+          </div>
+          <div class="field-group">
+            <label for="careerInterest">Work you're interested in (optional)</label>
+            <textarea id="careerInterest" name="interest" maxlength="1000" rows="3"></textarea>
+          </div>
+          <div class="field-group">
+            <label for="careerResume">Resume (PDF, max 5 MB)</label>
+            <input id="careerResume" name="resume" type="file" accept=".pdf,application/pdf" required />
+          </div>
+          <div class="field-group">
+            <label for="careerCoverLetter">Cover letter (PDF, max 5 MB)</label>
+            <input id="careerCoverLetter" name="coverLetter" type="file" accept=".pdf,application/pdf" required />
+          </div>
+          <label class="career-consent">
+            <input name="consent" type="checkbox" value="yes" required />
+            <span>I agree to PHLAPZ using my information to review my application and contact me about opportunities.</span>
+          </label>
+          <button class="primary-button" type="submit">Submit application</button>
+          <p id="careerResult" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </main>
+    <footer class="careers-footer">
+      <a href="/">PHLAPZ.COM</a>
+      <a href="mailto:support@phlapz.com">Contact support</a>
+    </footer>
+  </body>
+</html>

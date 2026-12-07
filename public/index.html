@@ -40,6 +40,7 @@
         <a href="/private-shop" class="parent-nav-link">Private Shop</a>
         <a href="/services" class="parent-nav-link">Services</a>
         <a href="/Sandwiches" class="parent-nav-link">Sandwich Shop</a>
+        <a href="/careers" class="parent-nav-link">Careers</a>
         <a href="/private-shop" class="retail-nav-link">Shop All</a>
         <a href="/private-shop#retailCatalog" class="retail-nav-link">Categories</a>
         <a href="/services#serviceInquiry" class="services-nav-link">Request a Quote</a>
@@ -609,6 +610,7 @@
               <button class="admin-tab" data-admin-view="orders">Orders</button>
               <button class="admin-tab" data-admin-view="catering">Catering</button>
               <button class="admin-tab" data-admin-view="services">Service enquiries</button>
+              <button class="admin-tab" data-admin-view="careers">Career applications</button>
               <button class="admin-tab" data-admin-view="settings">Settings</button>
               <button class="admin-tab hidden" id="ceoAdminTab" data-admin-view="ceo">AI CEO</button>
             </nav>
@@ -817,6 +819,20 @@
               </div>
             </div>
 
+            <div id="adminCareersPanel" class="admin-panel hidden">
+              <div class="admin-list-panel members-panel">
+                <div class="panel-header-row">
+                  <div>
+                    <p class="eyebrow small">PHLAPZ CAREERS</p>
+                    <h4>Career applications</h4>
+                    <p>Applications are removed from the live system after 90 days. Download documents only when needed.</p>
+                  </div>
+                  <button id="refreshCareerApplications" class="primary-button">Refresh applications</button>
+                </div>
+                <div id="adminCareerApplicationsList" class="member-list" aria-live="polite"></div>
+              </div>
+            </div>
+
             <div id="adminServicesPanel" class="admin-panel hidden">
               <div class="admin-list-panel members-panel">
                 <div class="panel-header-row">
@@ -967,6 +983,7 @@
       <a class="restaurant-footer-link" href="/">PHLAPZ</a>
       <a class="retail-footer-link" href="/">PHLAPZ</a>
       <a class="services-footer-link" href="/">PHLAPZ</a>
+      <a href="/careers">Careers</a>
       <a href="mailto:support@phlapz.com">Contact support</a>
       <small>&copy; <span id="currentYear"></span> Phlapz.com</small>
     </footer>

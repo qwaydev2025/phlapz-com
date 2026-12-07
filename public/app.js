@@ -1169,6 +1169,7 @@ function setAdminView(view) {
       view === 'orders' ? 'adminOrdersPanel' :
       view === 'catering' ? 'adminCateringPanel' :
       view === 'services' ? 'adminServicesPanel' :
+      view === 'careers' ? 'adminCareersPanel' :
       view === 'ceo' ? 'adminCeoPanel' :
       'adminSettingsPanel'
     );
@@ -1187,6 +1188,31 @@ function setAdminView(view) {
   }
   if (view === 'catering') {
     fetchCateringInquiries();
+  }
+  if (view === 'careers') {
+    fetchCareerApplications();
+  }
+}
+
+async function fetchCareerApplications() {
+  const list = document.querySelector('#adminCareerApplicationsList');
+  if (!state.user || state.user.role !== 'admin') return;
+  try {
+    const response = await fetch('/api/admin/careers/applications');
+    const applications = await response.json();
+    if (!response.ok) throw new Error(applications.error || 'Unable to load applications.');
+    list.innerHTML = applications.length ? applications.map((application) => `
+      <article class="member-card">
+        <strong>${escapeHtml(application.name)}</strong>
+        <p>${escapeHtml(application.email)} · ${escapeHtml(application.phone)}</p>
+        <p>Interested in: ${escapeHtml(application.interest || 'Not specified')}</p>
+        <p>Received: ${escapeHtml(new Date(application.createdAt).toLocaleString())}</p>
+        <a href="/api/admin/careers/applications/${encodeURIComponent(application.id)}/resume">Download resume</a>
+        <a href="/api/admin/careers/applications/${encodeURIComponent(application.id)}/cover-letter">Download cover letter</a>
+      </article>`).join('') : '<p>No applications yet.</p>';
+  } catch (error) {
+    list.textContent = error.message || 'Unable to load applications.';
+    showNotice(list.textContent, true);
   }
 }
 
@@ -2195,6 +2221,7 @@ serviceInquiryForm.addEventListener('submit', async (event) => {
 });
 document.querySelector('#refreshServiceInquiries').addEventListener('click', fetchServiceInquiries);
 document.querySelector('#refreshCateringInquiries').addEventListener('click', fetchCateringInquiries);
+document.querySelector('#refreshCareerApplications').addEventListener('click', fetchCareerApplications);
 myOrdersButton.addEventListener('click', async () => {
   showCustomerOrders();
   await fetchMyOrders();

@@ -13,6 +13,7 @@ const Stripe = require('stripe');
 const { validKitchenInterval, isWithinDeliveryHours } = require('./lib/kitchen-hours');
 const nodemailer = require('nodemailer');
 const { PostgresStore } = require('./lib/postgres-store');
+const { CareerStore } = require('./lib/career-store');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -97,6 +98,7 @@ const mailTransport = process.env.SMTP_HOST && process.env.SMTP_USER && process.
   : null;
 
 fs.mkdirSync(dataPath, { recursive: true, mode: 0o700 });
+const careerStore = new CareerStore(dataPath);
 for (const fileName of ['products.json', 'orders.json']) {
   const targetPath = path.join(dataPath, fileName);
   const sourcePath = path.join(bundledDataPath, fileName);
@@ -164,6 +166,14 @@ const upload = multer({
     callback(null, /^image\/(jpeg|png|webp|gif)$/.test(file.mimetype));
   }
 });
+const careerUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024, files: 2, fields: 5, fieldSize: 3000 },
+  fileFilter: (req, file, callback) => {
+    if (file.mimetype !== 'application/pdf') return callback(new Error('Only PDF documents are accepted.'));
+    callback(null, true);
+  }
+}).fields([{ name: 'resume', maxCount: 1 }, { name: 'coverLetter', maxCount: 1 }]);
 
 app.use((req, res, next) => {
   res.set({
@@ -200,6 +210,7 @@ app.use('/api/login', rateLimit({ windowMs: 15 * 60_000, max: 30, keyPrefix: 'lo
 app.use('/api/signup', rateLimit({ windowMs: 15 * 60_000, max: 10, keyPrefix: 'signup' }));
 app.use('/api/password-reset', rateLimit({ windowMs: 15 * 60_000, max: 10, keyPrefix: 'reset' }));
 app.use('/api/create-checkout-session', rateLimit({ windowMs: 60_000, max: 10, keyPrefix: 'checkout' }));
+app.use('/api/careers/applications', rateLimit({ windowMs: 60 * 60_000, max: 5, keyPrefix: 'career-application' }));
 app.use('/api/admin/ceo', rateLimit({ windowMs: 10 * 60_000, max: 10, keyPrefix: 'ceo' }));
 app.use('/uploads', express.static(uploadsPath));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -1921,6 +1932,63 @@ app.get('/api/my-orders', requireMember, (req, res) => {
   res.json(customerOrders);
 });
 
+app.post('/api/careers/applications', (req, res, next) => {
+  careerUpload(req, res, (error) => {
+    if (error) {
+      const tooLarge = error.code === 'LIMIT_FILE_SIZE';
+      return res.status(tooLarge ? 413 : 400).json({
+        error: tooLarge ? 'Each PDF must be no larger than 5 MB.' : 'Upload one PDF resume and one PDF cover letter.'
+      });
+    }
+    next();
+  });
+}, async (req, res, next) => {
+  const body = req.body || {};
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
+  const interest = typeof body.interest === 'string' ? body.interest.trim() : '';
+  const resume = req.files?.resume?.[0];
+  const coverLetter = req.files?.coverLetter?.[0];
+  const validPdf = (file) => file && file.buffer.length > 5 && file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  if (!name || name.length > 120 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    || !phone || phone.length > 40 || interest.length > 1000 || body.consent !== 'yes'
+    || !validPdf(resume) || !validPdf(coverLetter)) {
+    return res.status(400).json({ error: 'Provide your name, valid email and phone, consent, and both PDF documents.' });
+  }
+  try {
+    await careerStore.create(storageContext.getStore(), {
+      id: crypto.randomUUID(), name, email, phone, interest,
+      resume: resume.buffer, coverLetter: coverLetter.buffer, createdAt: new Date().toISOString()
+    });
+    res.status(201).json({ message: 'Your application was received. We will contact you if there is a suitable opportunity.' });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/admin/careers/applications', async (req, res, next) => {
+  try {
+    res.json(await careerStore.list(storageContext.getStore()));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get('/api/admin/careers/applications/:id/:document', async (req, res, next) => {
+  if (!/^[0-9a-f-]{36}$/.test(req.params.id) || !['resume', 'cover-letter'].includes(req.params.document)) {
+    return res.status(404).json({ error: 'Document not found.' });
+  }
+  try {
+    const document = await careerStore.document(storageContext.getStore(), req.params.id, req.params.document);
+    if (!document) return res.status(404).json({ error: 'Document not found.' });
+    res.set('Content-Disposition', `attachment; filename="${req.params.document}.pdf"`);
+    res.type('application/pdf').send(document);
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post('/api/services/quote-requests', rateLimit({
   windowMs: 60 * 60_000, max: 5, keyPrefix: 'service-quote'
 }), (req, res) => {
@@ -2916,6 +2984,10 @@ app.use('/api', (req, res) => {
   res.status(404).json({ error: 'API endpoint not found.' });
 });
 
+app.get('/careers', (req, res) => {
+  res.sendFile(path.join(__dirname, 'public', 'careers.html'));
+});
+
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -2966,6 +3038,25 @@ async function startServer() {
     if (initializationContext) await postgresStore.rollback(initializationContext);
     throw error;
   }
+  const purgeCareerApplications = async () => {
+    let context;
+    try {
+      context = postgresStore
+        ? await postgresStore.beginRequest({ write: true, accessMode: { bootstrap: true } })
+        : null;
+      await careerStore.purge(context);
+      if (context) {
+        const transaction = context;
+        context = null;
+        await postgresStore.commit(transaction);
+      }
+    } catch (error) {
+      if (context) await postgresStore.rollback(context);
+      console.error('[Careers] Expired application cleanup failed:', error.message);
+    }
+  };
+  await purgeCareerApplications();
+  setInterval(purgeCareerApplications, 60 * 60 * 1000).unref();
   app.listen(PORT, () => {
     console.log(`Private storefront running at http://localhost:${PORT}`);
   });

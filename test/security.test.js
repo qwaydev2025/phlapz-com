@@ -182,6 +182,56 @@ after(async () => {
   fs.rmSync(dataDir, { recursive: true, force: true });
 });
 
+test('career applications require PDF documents and are accessible only to admins', async () => {
+  const url = `http://127.0.0.1:${port}`;
+  const pdf = new Blob(['%PDF-1.4\nsynthetic document'], { type: 'application/pdf' });
+  const form = (resume = pdf, cover = pdf) => {
+    const data = new FormData();
+    data.set('name', 'Synthetic Applicant');
+    data.set('email', 'applicant@example.test');
+    data.set('phone', '555-0101');
+    data.set('interest', 'Services');
+    data.set('consent', 'yes');
+    if (resume) data.set('resume', resume, 'resume.pdf');
+    if (cover) data.set('coverLetter', cover, 'cover.pdf');
+    return data;
+  };
+  assert.equal((await fetch(`${url}/api/careers/applications`, { method: 'POST', body: form(pdf, null) })).status, 400);
+  const fakePdf = new Blob(['not a PDF'], { type: 'application/pdf' });
+  assert.equal((await fetch(`${url}/api/careers/applications`, { method: 'POST', body: form(fakePdf) })).status, 400);
+  assert.equal((await fetch(`${url}/api/careers/applications`, { method: 'POST', body: form() })).status, 201);
+  assert.equal((await fetch(`${url}/api/admin/careers/applications`)).status, 403);
+  const member = await postJson('/api/login', { email: 'member@example.test', password: legacyMemberPassword });
+  assert.equal((await fetch(`${url}/api/admin/careers/applications`, {
+    headers: { Cookie: sessionCookie(member.response) }
+  })).status, 403);
+  const login = await postJson('/api/login', { email: 'owner@example.test', password: legacyPassword });
+  const cookie = sessionCookie(login.response);
+  const response = await fetch(`${url}/api/admin/careers/applications`, { headers: { Cookie: cookie } });
+  assert.equal(response.status, 200);
+  const applications = await response.json();
+  assert.equal(applications.length, 1);
+  assert.equal(applications[0].name, 'Synthetic Applicant');
+  assert.equal(Object.hasOwn(applications[0], 'resume'), false);
+  const documentUrl = `${url}/api/admin/careers/applications/${applications[0].id}/resume`;
+  assert.equal((await fetch(documentUrl)).status, 403);
+  const document = await fetch(documentUrl, { headers: { Cookie: cookie } });
+  assert.equal(document.status, 200);
+  assert.match(document.headers.get('content-disposition'), /^attachment/);
+  assert.equal(await document.text(), '%PDF-1.4\nsynthetic document');
+  const publicFile = await fetch(`${url}/uploads/${applications[0].id}.json`);
+  assert.doesNotMatch(await publicFile.text(), /Synthetic Applicant/);
+  const file = path.join(dataDir, 'private-career-applications', `${applications[0].id}.json`);
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'));
+  stored.createdAt = new Date(Date.now() - 91 * 24 * 60 * 60 * 1000).toISOString();
+  fs.writeFileSync(file, JSON.stringify(stored));
+  assert.deepEqual(await (await fetch(`${url}/api/admin/careers/applications`, { headers: { Cookie: cookie } })).json(), []);
+  assert.equal((await fetch(documentUrl, { headers: { Cookie: cookie } })).status, 404);
+  const { CareerStore } = require('../lib/career-store');
+  await new CareerStore(dataDir).purge(null);
+  assert.equal(fs.existsSync(file), false);
+});
+
 test('hashes legacy credentials, persists sessions, restricts CEO access, resets passwords, and deduplicates Stripe events', async () => {
   let users = JSON.parse(fs.readFileSync(usersFile, 'utf8'));
   assert.equal(users.length, 2);

@@ -709,6 +709,34 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
       assert.equal(Object.hasOwn(retailOrderList[0], field), false, `Staff API exposed ${field}.`);
     }
     const adminCookie = await login(port, 'admin@example.test');
+    const careerForm = new FormData();
+    careerForm.set('name', 'Synthetic Applicant');
+    careerForm.set('email', 'applicant@example.test');
+    careerForm.set('phone', '555-0101');
+    careerForm.set('interest', 'Services');
+    careerForm.set('consent', 'yes');
+    const pdf = new Blob(['%PDF-1.4\nsynthetic'], { type: 'application/pdf' });
+    careerForm.set('resume', pdf, 'resume.pdf');
+    careerForm.set('coverLetter', pdf, 'cover.pdf');
+    assert.equal((await fetch(`http://127.0.0.1:${port}/api/careers/applications`, {
+      method: 'POST', body: careerForm
+    })).status, 201);
+    assert.equal((await getDivisionResource(port, '/api/admin/careers/applications', retailCookie)).status, 403);
+    const applicationsResponse = await getDivisionResource(port, '/api/admin/careers/applications', adminCookie);
+    assert.equal(applicationsResponse.status, 200);
+    const applications = await applicationsResponse.json();
+    assert.equal(applications.length, 1);
+    assert.equal(Object.hasOwn(applications[0], 'resume'), false);
+    const careerDocument = await getDivisionResource(
+      port, `/api/admin/careers/applications/${applications[0].id}/resume`, adminCookie
+    );
+    assert.equal(await careerDocument.text(), '%PDF-1.4\nsynthetic');
+    const publicCareerContext = await store.beginRequest({ write: false });
+    try {
+      assert.equal((await publicCareerContext.client.query('SELECT id FROM phlapz_career_applications')).rowCount, 0);
+    } finally {
+      await store.rollback(publicCareerContext);
+    }
     for (const division of ['private-shop', 'services', 'sandwich-shop']) {
       assert.equal((await getDivisionResource(
         port,
@@ -868,6 +896,7 @@ test('PostgreSQL migrations, JSON import, transaction persistence, concurrency, 
     await stopApplication(appChild);
     if (store) await store.close();
     if (importedSyntheticData) {
+      await pool.query('DELETE FROM phlapz_career_applications').catch(() => undefined);
       await pool.query('DELETE FROM phlapz_order_items').catch(() => undefined);
       await pool.query('DELETE FROM phlapz_orders').catch(() => undefined);
       await pool.query('DELETE FROM phlapz_enquiries').catch(() => undefined);
