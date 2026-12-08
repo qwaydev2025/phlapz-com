@@ -119,3 +119,7 @@ For a public launch:
 5. Publish finalized contact, privacy, terms, returns, shipping, allergen, and cancellation policies before taking public orders.
 
 This version does not provide POS or delivery-partner integrations, multi-location operations, catering payment/booking, division-specific product creation/deletion, or provider-configured backups. Signed-in customers can view their own order statuses; carrier tracking numbers are not integrated. PostgreSQL RLS and local backup/restore tests are implemented, but hosted database migration, production credentials, provider backup schedules, and public deployment remain unverified. Keep Stripe checkout and food ordering disabled until those launch blockers are complete.
+
+## Website credit
+
+Website created by EVEWARD MESSAM.
